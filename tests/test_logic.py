@@ -2075,6 +2075,55 @@ class NwsWords(unittest.TestCase):
         self.assertEqual(server.NwsForecastFetcher.parse({"properties": {"periods": [{"x": 1}]}})["periods"], [])
 
 
+class ForecastHours(unittest.TestCase):
+    """The outlook's day view. Open-Meteo labels every hour with the offset in
+    force when it was asked, so the labels after a clock change are an hour
+    out; the instants must not be."""
+
+    # Asked on the Saturday evening before the clocks go back, in CDT.
+    def raw(self, stamps, **cols):
+        hourly = {"time": stamps}
+        hourly.update(cols)
+        return {"utc_offset_seconds": -5 * 3600, "hourly": hourly}
+
+    def test_the_repeated_hour_is_there_twice(self):
+        from zoneinfo import ZoneInfo
+        stamps = ["2026-11-01T%02d:00" % h for h in range(5)]
+        hours = server.ForecastFetcher.parse_hours(self.raw(stamps), now=0)
+        ts = [h["t"] for h in hours]
+        self.assertEqual([b - a for a, b in zip(ts, ts[1:])], [3600] * 4)
+        chicago = ZoneInfo("America/Chicago")
+        local = [datetime.datetime.fromtimestamp(t, chicago).strftime("%H %Z") for t in ts]
+        self.assertEqual(local, ["00 CDT", "01 CDT", "01 CST", "02 CST", "03 CST"])
+
+    def test_hours_already_over_are_dropped(self):
+        stamps = ["2026-10-31T%02d:00" % h for h in range(8, 12)]
+        t9 = server.ForecastFetcher.parse_hours(self.raw(stamps), now=0)[1]["t"]
+        hours = server.ForecastFetcher.parse_hours(self.raw(stamps), now=t9 + 1800)
+        self.assertEqual(hours[0]["t"], t9)       # the hour under way stays
+        self.assertEqual(len(hours), 3)
+
+    def test_ragged_columns_and_bad_stamps(self):
+        hours = server.ForecastFetcher.parse_hours(self.raw(
+            ["2026-10-31T08:00", "garbage", "2026-10-31T09:00"],
+            temperature_2m=[10.5], is_day=[1, 0, 0]), now=0)
+        self.assertEqual(len(hours), 2)
+        self.assertEqual(hours[0]["temp_c"], 10.5)
+        self.assertIsNone(hours[1]["temp_c"])
+        self.assertIs(hours[0]["is_day"], True)
+        self.assertIs(hours[1]["is_day"], False)
+        self.assertEqual(server.ForecastFetcher.parse_hours({}), [])
+
+    def test_hours_stay_out_of_the_snapshot(self):
+        fc = server.ForecastFetcher(0, 0, None)
+        fc.data = {"fetched_at": time.time(), "days": [], "current": {},
+                   "hours": [{"t": time.time(), "temp_c": 1.0},
+                             {"t": time.time() - 7200, "temp_c": 2.0}]}
+        self.assertNotIn("hours", fc.snapshot())
+        self.assertEqual([h["temp_c"] for h in fc.hourly()["hours"]], [1.0])
+        self.assertFalse(server.ForecastFetcher(0, 0, None).hourly()["available"])
+
+
 class StationHealth(unittest.TestCase):
     """The dot on every hub-fed card is this one function."""
 

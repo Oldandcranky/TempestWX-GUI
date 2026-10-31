@@ -37,6 +37,10 @@
  * saying "until …" rather than NWS's sentence, naming the office, and never
  * cutting off the event or the end time.
  *
+ * Then a day's hours on the outlook, at every size: eight cells, the plot's
+ * labels inside the plot, Back to the ten days and again to the cards, and
+ * the night the clocks go back, when Sunday has 25 hours.
+ *
  * Last, once, in TV mode: every way back from the outlook — the Back button,
  * a tap anywhere on it, the idle return — and that two exits at once go back
  * one step, not two. Two would take the wall display off the dashboard. And
@@ -2548,6 +2552,125 @@ console.log = (...args) => {
   });
 
   // ── ways back from the outlook, once, in TV mode ──────────────────────
+  // ── a day's hours on the outlook ──
+  section("the outlook's day view: a day's hours, and Back to the ten days", async () => {
+    // Ten days of hours from t0, as /api/hours sends them: a warm afternoon,
+    // a cool night, and rain on the second evening so the caption has news.
+    const hoursFrom = (t0, fetchedAt) => ({ available: true, error: null, fetched_at: fetchedAt,
+      hours: Array.from({length: 240}, (_, i) => {
+        const pop = i >= 40 && i <= 46 ? 70 : (i % 7) * 3;
+        const tc = 8 + 7 * Math.sin((i - 9) / 24 * 2 * Math.PI);
+        return { t: t0 + i * 3600, temp_c: tc, feels_c: tc - 2, pop, snow_cm: 0,
+                 code: pop >= 50 ? 61 : 3, gust_ms: 6 + i % 5, is_day: i % 24 >= 7 && i % 24 <= 18 };
+      }) });
+    const open = async (page, s, hours, url) => {
+      await page.route('**/api/state', route => route.fulfill({
+        status: 200, contentType: 'application/json; charset=utf-8', body: JSON.stringify(s) }));
+      await page.route('**/api/hours', route => route.fulfill({
+        status: 200, contentType: 'application/json; charset=utf-8', body: JSON.stringify(hours) }));
+      await page.goto(BASE + (url || '/'), { waitUntil: 'networkidle' });
+      await page.waitForTimeout(SETTLE_MS);
+      await page.$eval('#card-fc .card-head', el => el.click());
+      await page.waitForTimeout(1500);
+    };
+    const tap = (page, iso) => page.$eval('#outlook .fc-day[data-day="' + iso + '"]', el => el.click());
+    const seen = (page) => page.evaluate(() => {
+      const host = document.getElementById('outlook');
+      const plot = host.querySelector('.hourplot');
+      const box = plot && plot.getBoundingClientRect();
+      const out = plot ? [...plot.querySelectorAll('.ax')].filter(a => {
+        const r = a.getBoundingClientRect();
+        return r.left < box.left - 2 || r.right > box.right + 2 || r.top < box.top - 2 || r.bottom > box.bottom + 2;
+      }).map(a => a.textContent) : [];
+      return { outlook: document.body.classList.contains('show-outlook'), plot: !!plot, out,
+               cells: [...host.querySelectorAll('.hourstrip .fc-day .k')].map(k => k.textContent),
+               open: [...host.querySelectorAll('.fc-day.open')].map(d => d.dataset.day),
+               caption: (host.querySelector('.caption') || {}).textContent || '',
+               state: history.state };
+    });
+    const bad = [];
+
+    await abreast(VIEWPORTS, async ([w, h, label]) => {
+      const at = label.trim();
+      const tv = w === 1920 && h === 1080;
+      const page = await browser.newPage({ viewport: { width: w, height: h } });
+      const errs = [];
+      page.on('pageerror', e => errs.push(e.message));
+      try {
+        const s = freshen();
+        await open(page, s, hoursFrom(Math.floor(s.now / 3600) * 3600, s.forecast.fetched_at), tv ? '/?tv' : '/');
+        const days = await page.$$eval('#outlook .fc-day[data-day]', els => els.map(e => e.dataset.day));
+        await tap(page, days[1]);
+        await page.waitForTimeout(1500);
+        let v = await seen(page);
+        if (!v.plot) bad.push(at + ': tapping a day did not open its hours');
+        if (v.cells.length !== 8) bad.push(at + ': ' + v.cells.length + ' hour cells, expected 8');
+        if (v.open.join() !== days[1]) bad.push(at + ': the open day is marked as ' + JSON.stringify(v.open));
+        if (!/High \d+°/.test(v.caption)) bad.push(at + ': the caption says "' + v.caption + '"');
+        if (v.out.length) bad.push(at + ': plot labels outside the plot: ' + v.out.join(', '));
+        for (const [id, why] of await page.evaluate(measure, '#outlook')) bad.push(at + ': day view ' + id + ' ' + why);
+        if (!tv) return;
+
+        // Back is the ten days, and Back again the cards.
+        await page.goBack();
+        await page.waitForTimeout(1200);
+        v = await seen(page);
+        if (!v.outlook || v.plot || v.open.length) bad.push(at + ': Back from a day did not return to the ten days');
+        // Moving between days replaces the entry: one Back is still the ten days.
+        await tap(page, days[1]); await page.waitForTimeout(400);
+        await tap(page, days[2]); await page.waitForTimeout(800);
+        v = await seen(page);
+        if (v.open.join() !== days[2]) bad.push(at + ': the second day tapped did not open');
+        await tap(page, days[2]); await page.waitForTimeout(1200);
+        v = await seen(page);
+        if (!v.outlook || v.plot) bad.push(at + ': tapping the open day again did not return to the ten days');
+        // Closing the outlook from a day leaves no entry behind.
+        await tap(page, days[3]); await page.waitForTimeout(600);
+        await page.$eval('#outlook .card-head', el => el.click());
+        await page.waitForTimeout(1500);
+        v = await seen(page);
+        if (v.outlook || (v.state && v.state.outlook)) bad.push(at + ': closing from a day left ' + JSON.stringify(v.state));
+      } catch (e) { bad.push(at + ': ' + e.message.split('\n')[0]); }
+      for (const m of errs) bad.push(at + ': pageerror: ' + m);
+      await page.close();
+    });
+
+    // The night the clocks go back: Sunday has 25 hours, and its cells must
+    // still read every third hour on the clock, with Today's 24 crossing it.
+    {
+      const AT = Date.parse('2026-10-31T19:00:00Z');        // 2 pm CDT, Saturday
+      const page = await browser.newPage({ viewport: { width: 1920, height: 1080 },
+                                           locale: 'en-US', timezoneId: 'America/Chicago' });
+      try {
+        await page.clock.setFixedTime(AT);
+        const s = freshen();
+        s.now = AT / 1000;
+        s.forecast.fetched_at = s.now;
+        s.forecast.days.forEach((d, i) => { d.date = '2026-' + ['10-31', '11-01', '11-02', '11-03', '11-04',
+          '11-05', '11-06', '11-07', '11-08', '11-09'][i]; });
+        await open(page, s, hoursFrom(Date.parse('2026-10-31T05:00:00Z') / 1000, s.now));
+        await tap(page, '2026-11-01');
+        await page.waitForTimeout(1200);
+        let v = await seen(page);
+        const sunday = ['12am', '3am', '6am', '9am', '12pm', '3pm', '6pm', '9pm'];
+        if (v.cells.join() !== sunday.join()) bad.push('clock change: Sunday reads ' + v.cells.join(' '));
+        await tap(page, '2026-10-31');
+        await page.waitForTimeout(1200);
+        v = await seen(page);
+        const today = ['3pm', '6pm', '9pm', 'Sun', '3am', '6am', '9am', '12pm'];
+        if (v.cells.join() !== today.join()) bad.push('clock change: the next 24 hours read ' + v.cells.join(' '));
+      } catch (e) { bad.push('clock change: ' + e.message.split('\n')[0]); }
+      await page.close();
+    }
+
+    if (bad.length === 0) console.log("  ok   the outlook's day view, at " + VIEWPORTS.length + ' sizes and across a clock change');
+    else {
+      failures += bad.length;
+      console.log("  FAIL the outlook's day view");
+      for (const b of bad) console.log('         ' + b);
+    }
+  });
+
   section("ways back from the outlook, once, in TV mode", async () => {
     const page = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
     const errs = [];

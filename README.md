@@ -71,7 +71,10 @@ the grid rearranges itself for however many you choose.
 Four more pages, each behind an icon in the footer:
 
 - **Ten-day outlook** (`d`) — the full forecast, each day's range drawn against
-  the ten-day span so a warm spell or a cold snap reads at a glance.
+  the ten-day span so a warm spell or a cold snap reads at a glance. Tap a
+  day for its hours: temperature and feels-like, the chance of rain, nights
+  shaded, a cell every three hours, and a line saying when the rain comes.
+  Today is the next 24 hours. Tap the day again, or Back, for all ten.
 - **Radar** (`w`) — full-screen weather map.
 - **Lightning** (`l`, or a tap on the Lightning card) — the storm strike by
   strike: how far each was and when, which way it is heading, the all-clear,
@@ -268,6 +271,7 @@ Google's Workspace status dashboard, polled every two minutes.
 | `/api/state` | Everything, in canonical units (°C, mb, m/s, mm, km) |
 | `/api/wind` | Just the live wind — a few dozen bytes, polled often |
 | `/api/series` | The slow half of the state: the 24-hour series and the forecaster's words |
+| `/api/hours` | Ten days of hourly forecast from the current hour, each stamped with its true instant |
 | `/api/days.csv` | The whole daily record, one row a day. `?temp=F&wind=mph&pres=inHg&rain=in` choose the units |
 | `/api/record` | The all-time records, what has been struck from them, and whether the record is being saved |
 | `/api/check` | `POST {"source": …}` with the settings header: fetch one source now and report what happened |
@@ -368,6 +372,20 @@ checked against the Host.
 ## Changelog
 
 ### v3.5.0
+- **Tap a day on the outlook for its hours.** Its plot gives way to that day's
+  temperature and feels-like hour by hour, the chance of rain as bars, nights
+  shaded, and eight cells a day, with a caption saying when the rain comes or
+  goes, a freeze, the high, the low and the worst gust. Today means the next
+  24 hours. Back on the remote returns to the ten days, then to the cards;
+  moving between days does not add steps. The hours come from the same
+  Open-Meteo answer as the days, so a day's peak is the high in its cell, and
+  are fetched from `/api/hours` when the outlook opens rather than ridden
+  along every two seconds. Open-Meteo labels hours with the offset in force
+  when it is asked, which puts every label after a clock change an hour out;
+  the server takes that offset back off, and the page places hours by the
+  wall clock so the day the clocks go back still reads 12, 3, 6, 9. While a
+  day is open the forecaster's words step aside: they are about tonight and
+  tomorrow, and on a letterboxed screen the hours otherwise got no plot.
 - **The Temperature card says when its sensor is wet.** A wet Tempest reads
   low: rain on the housing cools the sensor by evaporation, so it reports
   something nearer the wet-bulb temperature than the air. Through a day of

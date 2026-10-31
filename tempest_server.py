@@ -24,6 +24,7 @@
 # =============================================================================
 
 import argparse
+import calendar
 import difflib
 import hashlib
 import json
@@ -357,7 +358,9 @@ class ForecastFetcher(PollingFetcher):
             age = time.time() - float(cached.get("fetched_at") or 0)
         except (TypeError, ValueError):
             return
-        if 0 <= age < self.REFRESH and cached.get("days"):
+        # A cache from before the hours were kept would leave the outlook's
+        # day view empty for half an hour, so it counts as stale.
+        if 0 <= age < self.REFRESH and cached.get("days") and "hours" in cached:
             self.data = cached
 
     def _save_cache(self, fresh):
@@ -381,12 +384,50 @@ class ForecastFetcher(PollingFetcher):
             "daily": ("weather_code,temperature_2m_max,temperature_2m_min,"
                       "precipitation_probability_max,sunrise,sunset,"
                       "snowfall_sum,apparent_temperature_min"),
+            "hourly": ",".join(key for key, _ in self.HOURLY),
             "timezone": "auto",
             "forecast_days": str(self.days),
             "wind_speed_unit": "ms",
             "temperature_unit": "celsius",
             "precipitation_unit": "mm",
         })
+
+    # Open-Meteo's hourly fields, and what each is called here. Only what the
+    # outlook's day view draws or says.
+    HOURLY = (("temperature_2m", "temp_c"), ("apparent_temperature", "feels_c"),
+              ("precipitation_probability", "pop"), ("snowfall", "snow_cm"),
+              ("weather_code", "code"), ("wind_gusts_10m", "gust_ms"),
+              ("is_day", "is_day"))
+
+    @classmethod
+    def parse_hours(cls, raw, now=None):
+        """The hours from the current one on, each stamped with its true
+        instant. Open-Meteo labels hours in local time, but with one fixed
+        offset for the whole response, the one in force when it was asked. So
+        across a clock change every label after it is an hour out, and the
+        hour November repeats never appears twice. Taking that same offset
+        back off gives the right instant, and the page labels it."""
+        raw = raw or {}
+        hourly = raw.get("hourly") or {}
+        off = raw.get("utc_offset_seconds") or 0
+        stamps = hourly.get("time") or []
+        now = time.time() if now is None else now
+        cols = [(name, hourly.get(key) or []) for key, name in cls.HOURLY]
+        hours = []
+        for i, stamp in enumerate(stamps):
+            try:
+                t = calendar.timegm(time.strptime(stamp, "%Y-%m-%dT%H:%M")) - off
+            except (TypeError, ValueError):
+                continue
+            if t + 3600 <= now:
+                continue
+            hour = {"t": t}
+            for name, col in cols:
+                hour[name] = col[i] if i < len(col) else None
+            if hour["is_day"] is not None:
+                hour["is_day"] = bool(hour["is_day"])
+            hours.append(hour)
+        return hours
 
     def fetch_once(self):
         req = urllib.request.Request(
@@ -424,6 +465,7 @@ class ForecastFetcher(PollingFetcher):
                 "is_day": bool(cur.get("is_day", 1)),
             },
             "days": days,
+            "hours": self.parse_hours(raw),
         }
 
     def run(self):
@@ -442,10 +484,23 @@ class ForecastFetcher(PollingFetcher):
             if self.data is None:
                 return {"available": False, "error": self.error}
             out = dict(self.data)
+            out.pop("hours", None)
             out["available"] = True
             out["error"] = self.error
             out["age_s"] = time.time() - out["fetched_at"]
             return out
+
+    def hourly(self):
+        """The hours, for the outlook's day view. Kept out of the snapshot:
+        ten days of them are no use every two seconds."""
+        with self.lock:
+            if self.data is None:
+                return {"available": False, "error": self.error}
+            now = time.time()
+            return {"available": True, "error": self.error,
+                    "fetched_at": self.data["fetched_at"],
+                    "hours": [h for h in self.data.get("hours") or []
+                              if h["t"] + 3600 > now]}
 
 
 class AirQualityFetcher(PollingFetcher):
@@ -3569,6 +3624,14 @@ class Handler(BaseHTTPRequestHandler):
                 # Fetched when the Lightning page is opened: two days of
                 # strikes are no use in the two-second snapshot.
                 self._send(200, json.dumps(self.server.dashboard.lightning(), allow_nan=False),
+                           "application/json; charset=utf-8")
+            elif path == "/api/hours":
+                # Fetched when the outlook is opened, for its day view: ten
+                # days of hours are no use in the two-second snapshot.
+                fc = self.server.dashboard.forecast
+                body = fc.hourly() if fc else {"available": False,
+                                               "error": "Forecast is off"}
+                self._send(200, json.dumps(body, allow_nan=False),
                            "application/json; charset=utf-8")
             elif path == "/api/reliability":
                 # Fetched when the reliability page is opened, like the almanac.

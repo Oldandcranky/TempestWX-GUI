@@ -954,6 +954,25 @@ body.tv #outlook .period{font-size:calc(var(--fs-label)*1.15)}
 #outlook .fc-day.today{border-color:var(--accent);background:
   color-mix(in srgb,var(--accent) 7%,var(--inset))}
 #outlook .fc-day.today .k{color:var(--text)}
+/* A day's hours, in the plot's place. */
+#outlook .hourhead{flex:0 0 auto;display:flex;justify-content:space-between;align-items:baseline;gap:1em;
+  font-size:var(--fs-label);font-weight:600;letter-spacing:.085em;text-transform:uppercase;color:var(--label)}
+#outlook .hourhead .faint{color:var(--faint);font-weight:400;text-transform:none;letter-spacing:0}
+#outlook .hourhead > :first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#outlook .hourhead .key{color:var(--faint);font-weight:400;text-transform:none;letter-spacing:.02em;white-space:nowrap}
+#outlook .hourhead .key b{display:inline-block;width:1.4em;height:0;vertical-align:middle;margin:0 .4em 0 1em}
+#outlook .hourhead .key .k1{border-top:3px solid var(--amber)}
+#outlook .hourhead .key .k2{border-top:2px dashed var(--label)}
+#outlook .hourhead .key .k3{height:.8em;width:.6em;background:var(--cold);opacity:.5}
+#outlook .hourplot .ax.mid{top:.35em;transform:translateX(var(--ax-x,.35em));color:var(--label)}
+#outlook .hourplot .ax:is(.pk,.tr,.popk){transform:translateX(var(--ax-x,-50%))}
+#outlook .hourplot .ax:is(.pk,.tr){color:var(--amber);font-weight:600}
+#outlook .hourplot .ax.popk{color:var(--cold)}
+#outlook .hourstrip .fc-day.midnight{border-color:var(--rule)}
+#outlook .hourstrip .fc-hl{font-size:min(var(--fs-value-sm),2.1cqw)}
+body:not(.tv) #outlook .fc-day[data-day]:hover{border-color:var(--accent)}
+#outlook .fc-day.open{border-color:var(--amber);box-shadow:inset 0 0 0 1px var(--amber);
+  background:color-mix(in srgb,var(--amber) 12%,var(--inset))}
 @media (max-width:720px){
   /* A phone cannot show ten columns, so each day turns sideways into a
      row — and the rows are made readable rather than made to fit, with
@@ -992,6 +1011,8 @@ body.tv #outlook .period{font-size:calc(var(--fs-label)*1.15)}
   #outlook .fc-pop{grid-area:1/4/3/5;font-size:var(--fs-label);text-align:right;
                    min-width:2.6em}
   #outlook .caption{padding-bottom:.4em}
+  #outlook .hourhead .key{display:none}
+  #outlook .hourstrip .fc-hl{font-size:calc(var(--fs-value)*.9)}
 }
 /* ── Almanac ─────────────────────────────────────────────────────────────
    The third page built as one card the size of the grid. Where the outlook
@@ -5227,12 +5248,241 @@ function wireCardDrag(){
   });
 }
 
+/* ── A day's hours, on the outlook ───────────────────────────────────────
+   Tap a day on the outlook and its hours take the plot's place; tap it again,
+   or press Back, for the ten days. Today means the next 24 hours, not what is
+   left of the date. The hours come from the same Open-Meteo answer as the
+   days, so a day's 2 pm peak is the high in its cell; they are fetched when
+   the outlook opens, since ten days of them are no use every two seconds. */
+let hourly = null, hourlyAt = 0, hourlyBusy = false;
+let outDay = null;           // the day whose hours are open, ISO, or null
+
+async function loadHours(){
+  const want = (last && last.forecast && last.forecast.fetched_at) || null;
+  const stale = !hourly || hourly.fetched_at !== want;
+  if (hourlyBusy || !stale ||
+      Date.now() - hourlyAt < (hourly && hourly.available ? 5000 : 30000)) return;
+  hourlyBusy = true;
+  try {
+    const r = await fetch("api/hours", {cache: "no-store"});
+    hourly = await r.json();
+  } catch (e) {
+    if (!hourly) hourly = {error: "Could not reach the dashboard server"};
+  } finally {
+    hourlyBusy = false;
+    hourlyAt = Date.now();
+  }
+  if (outDay && document.body.classList.contains("show-outlook")) renderOutlook();
+}
+
+/* The clock on the wall, in hours, as a number that runs on. November's
+   repeated 1 am gets the same number twice and March's missing 2 am none, so
+   placing hours by it keeps 3 am under the 3 am cell on the day the clocks
+   change, where counting hours would put it an hour along. */
+const wallHour = (t) => { const d = new Date(t * 1000);
+  return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours()) / 3600000; };
+const isoOf = (d) => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" +
+                     String(d.getDate()).padStart(2, "0");
+const HOUR_STEP = 3;          // one cell for every three hours: eight to a day
+
+function hoursOn(iso, todayIso){
+  const all = (hourly && hourly.hours) || [];
+  if (iso !== todayIso) return all.filter(h => isoOf(new Date(h.t * 1000)) === iso);
+  // From the first hour on the clock's three-hour marks, so the cells read
+  // 9 am, noon, 3 pm rather than 8, 11 and 2.
+  const now = Date.now() / 1000;
+  const ahead = all.filter(h => h.t + 3600 > now);
+  const i = ahead.findIndex(h => new Date(h.t * 1000).getHours() % HOUR_STEP === 0);
+  if (i < 0) return [];
+  const w0 = wallHour(ahead[i].t);
+  return ahead.slice(i).filter(h => wallHour(h.t) < w0 + 24);
+}
+
+// The hours that get a cell: one on each three-hour mark, the first of the
+// two when the clock repeats one.
+function hourMarks(hours){
+  const seen = new Set();
+  return hours.filter(h => {
+    const w = wallHour(h.t);
+    if (new Date(h.t * 1000).getHours() % HOUR_STEP || seen.has(w)) return false;
+    seen.add(w);
+    return true;
+  });
+}
+
+function hourName(t){
+  return new Date(t * 1000).toLocaleTimeString([], {hour: "numeric"})
+    .replace(/\s?([AP])M/i, (m, a) => a.toLowerCase() + "m");
+}
+// With the day, where the hours run past tomorrow's small hours.
+function whenName(t){
+  const d = new Date(t * 1000), now = new Date();
+  const tom = new Date(now); tom.setDate(now.getDate() + 1);
+  const plain = d.toDateString() === now.toDateString() ||
+                (d.toDateString() === tom.toDateString() && d.getHours() < 6);
+  return (plain ? "" : d.toLocaleDateString([], {weekday: "short"}) + " ") + hourName(t);
+}
+
+/* Temperature and feels-like through the hours, the chance of rain as bars on
+   the floor (pale where it would fall as snow), nights shaded and midnight
+   ruled. Each cell below covers three hours, and each hour has its own slot
+   in its cell's span, so the line starts at the left edge and ends at the
+   right one. Centring the cell's first hour instead put a day's last hour
+   past the edge. The marks are the outlook plot's, so the two read alike. */
+function hourlyPlot(all){
+  // The hour November repeats would share a slot with the first and draw the
+  // line as a step, so the plot keeps the first of the two.
+  const hours = all.filter((h, i) => !i || wallHour(h.t) !== wallHour(all[i - 1].t));
+  const W = 100, H = 46, pad = 7;
+  const marks = hourMarks(hours);
+  const n = marks.length;
+  const wrap = el("div", "outplot hourplot");
+  const w0 = wallHour(marks[0].t);
+  const x = (h) => (wallHour(h.t) - w0 + 0.5) / (n * HOUR_STEP) * W;
+  const dx = W / (n * HOUR_STEP);
+  let lo = Infinity, hi = -Infinity;
+  for (const h of hours) for (const v of [h.temp_c, h.feels_c])
+    if (v != null) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
+  if (!isFinite(lo)) { wrap.appendChild(caption("No temperatures")); return wrap; }
+  if (hi - lo < 4) { const m = (hi + lo) / 2; lo = m - 2; hi = m + 2; }
+  // The bottom third is the bars', so a line never runs through them.
+  const floor = H * 0.3;
+  const y = (v) => H - floor - 2 - (v - lo) / (hi - lo) * (H - floor - 2 - pad * 1.6);
+  const pct = (v, of) => (v / of * 100).toFixed(2) + "%";
+  // A label near either end leans inward rather than hanging off the plot,
+  // and one above or below its point stops at the plot's edge: a letterboxed
+  // screen gives the plot little more height than two labels.
+  const lean = (v) => v < W * 0.1 ? ";--ax-x:0%" : v > W * 0.9 ? ";--ax-x:-100%" : "";
+  const above = (v, gap) => ";top:max(0px,calc(" + pct(v, H) + " - " + gap + "))";
+  const below = (v, gap) => ";top:min(calc(100% - 1em),calc(" + pct(v, H) + " + " + gap + "))";
+
+  let art = "", labels = "";
+  for (const h of hours) if (h.is_day === false)
+    art += '<rect x="' + (x(h) - dx / 2).toFixed(2) + '" y="0" width="' + (dx + 0.05).toFixed(2) +
+           '" height="' + H + '" fill="var(--label)" fill-opacity=".09"/>';
+  hours.forEach((h, i) => {
+    if (!i || new Date(h.t * 1000).getHours() !== 0) return;
+    const rx = x(h) - dx / 2;
+    art += '<line x1="' + rx.toFixed(2) + '" y1="0" x2="' + rx.toFixed(2) + '" y2="' + H + '" ' +
+           'stroke="var(--rule)" stroke-dasharray="1 3" vector-effect="non-scaling-stroke"/>';
+    labels += '<span class="ax mid" style="left:' + pct(rx, W) +
+              (rx > W * 0.75 ? ";--ax-x:calc(-100% - .35em)" : "") + '">' +
+              esc(new Date(h.t * 1000).toLocaleDateString([], {weekday: "long"})) + '</span>';
+  });
+  let wettest = null;
+  for (const h of hours) {
+    if (!h.pop) continue;
+    if (!wettest || h.pop > wettest.pop) wettest = h;
+    const bh = h.pop / 100 * floor * 0.9;
+    art += '<rect x="' + (x(h) - dx * 0.4).toFixed(2) + '" y="' + (H - bh).toFixed(2) +
+           '" width="' + (dx * 0.8).toFixed(2) + '" height="' + bh.toFixed(2) + '" ' +
+           (h.snow_cm > 0 ? 'fill="var(--text)" fill-opacity=".5"/>' : 'fill="var(--cold)" fill-opacity=".42"/>');
+  }
+  if (wettest && wettest.pop >= 10)
+    labels += '<span class="ax popk" style="left:' + pct(x(wettest), W) + lean(x(wettest)) +
+              above(H - wettest.pop / 100 * floor * 0.9, "1.2em") + '">' + wettest.pop + '%</span>';
+  if (lo < 0 && hi > 0)
+    art += '<path d="M0 ' + y(0).toFixed(2) + ' H' + W + '" fill="none" stroke="var(--cold)" ' +
+           'stroke-width="1" stroke-dasharray="2 3" opacity=".6" vector-effect="non-scaling-stroke"/>';
+  const line = (k, stroke, extra) => '<path d="' + hours.map((h, i) => h[k] == null ? ""
+      : (i && hours[i - 1][k] != null ? "L" : "M") + x(h).toFixed(2) + " " + y(h[k]).toFixed(2)).join("") +
+    '" fill="none" stroke="' + stroke + '" ' + extra +
+    ' stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>';
+  art += line("feels_c", "var(--label)", 'stroke-width="1.4" stroke-dasharray="3 3" opacity=".85"');
+  art += line("temp_c", "var(--amber)", 'stroke-width="2.6"');
+
+  // The high and the low, named where they fall.
+  const temps = hours.filter(h => h.temp_c != null);
+  const top = temps.reduce((a, h) => !a || h.temp_c > a.temp_c ? h : a, null);
+  const bot = temps.reduce((a, h) => !a || h.temp_c < a.temp_c ? h : a, null);
+  const mark = (h, cls, at) => '<span class="ax ' + cls + '" style="left:' + pct(x(h), W) + lean(x(h)) +
+    at + '">' + esc(fg(temp(h.temp_c), 0)) + '°</span>';
+  if (top) labels += mark(top, "pk", above(y(top.temp_c), "1.35em"));
+  if (bot && bot !== top) labels += mark(bot, "tr", below(y(bot.temp_c), ".45em"));
+
+  wrap.innerHTML = '<svg class="plot" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none">' +
+                   art + '</svg>' + labels;
+  return wrap;
+}
+
+// What the plot is, on the left, and what its marks mean, on the right: a row
+// of its own, where no midnight label can run into them.
+function hourHead(title){
+  return el("div", "hourhead", '<span>' + title + '</span><span class="key">' +
+    '<b class="k1"></b>temperature<b class="k2"></b>feels like<b class="k3"></b>chance of rain</span>');
+}
+
+function hourStrip(hours, dayNames){
+  const strip = el("div", "fc-strip hourstrip");
+  for (const h of hourMarks(hours)) {
+    const d = new Date(h.t * 1000), w = wmo(h.code, h.is_day !== false);
+    const midnight = dayNames && d.getHours() === 0;
+    const cell = el("div", "fc-day" + (midnight ? " midnight" : ""));
+    cell.innerHTML =
+      '<div class="k">' + esc(midnight ? d.toLocaleDateString([], {weekday: "short"}) : hourName(h.t)) + '</div>' +
+      '<div class="fc-ico">' + wi(w.glyph) + '</div>' +
+      '<div class="fc-hl">' + esc(fg(temp(h.temp_c), 0)) + '°</div>' +
+      '<div class="fc-pop">' + (h.snow_cm > 0 ? '❄ ' + esc(snowAmt(h.snow_cm))
+                                : h.pop >= 10 ? esc(h.pop + "%") : "") + '</div>';
+    cell.title = w.label;
+    strip.appendChild(cell);
+  }
+  return strip;
+}
+
+/* The line a person wants from the hours: when the rain comes or goes, a
+   freeze, the high and the low and when, the worst gust. */
+function hourNews(hours, name){
+  const bits = [];
+  const wet = hours.findIndex(h => h.pop >= 50);
+  const what = (h) => h.snow_cm > 0 ? "Snow" : "Rain";
+  if (wet === 0) {
+    const dry = hours.findIndex(h => h.pop < 30);
+    bits.push(what(hours[0]) + (dry > 0 ? " likely until " + name(hours[dry].t) : " likely all along"));
+  } else if (wet > 0) {
+    bits.push(what(hours[wet]) + " likely from " + name(hours[wet].t));
+  } else {
+    const top = hours.reduce((a, h) => h.pop != null && (!a || h.pop > a.pop) ? h : a, null);
+    bits.push(top && top.pop >= 20 ? "Chance of rain " + top.pop + "% at " + name(top.t) : "Dry");
+  }
+  const frz = hours.findIndex(h => h.temp_c != null && h.temp_c <= 0);
+  if (frz > 0) bits.push("Below freezing from " + name(hours[frz].t));
+  else if (frz === 0) bits.push("Below freezing");
+  const by = (k, best) => hours.filter(h => h[k] != null)
+    .reduce((a, h) => !a || best(h[k], a[k]) ? h : a, null);
+  const hi = by("temp_c", (v, a) => v > a), lo = by("temp_c", (v, a) => v < a);
+  const gust = by("gust_ms", (v, a) => v > a);
+  if (hi) bits.push("High " + fg(temp(hi.temp_c), 0) + "° " + name(hi.t));
+  if (lo) bits.push("Low " + fg(temp(lo.temp_c), 0) + "° " + name(lo.t));
+  if (gust) bits.push("Gusts " + fg(wind(gust.gust_ms), 0) + " " + prefs.wind + " " + name(gust.t));
+  return bits.join(" · ");
+}
+
+/* Opening a day is a step Back should undo, so the first day opened pushes a
+   history entry and moving to another replaces it: Back from any day is the
+   ten days, and Back again the cards. */
+function openDay(iso){
+  outlookSince = Date.now();
+  const st = history.state || {};
+  if (!iso) {
+    if (st.day) history.back();            // popstate closes it
+    else { outDay = null; renderOutlook(); }
+    return;
+  }
+  if (st.outlook) {
+    if (st.day) history.replaceState({outlook: true, day: iso}, "");
+    else history.pushState({outlook: true, day: iso}, "");
+  }
+  outDay = iso;
+  renderOutlook();
+}
+
 /* The full ten days the forecast feed already returns — the Forecast card
    only has room for three. Built as one card the size of the grid, from the
    Forecast card's own parts: the range of every day drawn as a plot across
    the top, so a warm spell or a cold snap is visible before any number is
    read, and the ten days underneath in the same strip the small card uses
-   for its three. */
+   for its three. A day tapped there swaps the plot for its hours. */
 function renderOutlook(){
   const host = document.getElementById("outlook");
   const s = last || {};
@@ -5254,13 +5504,26 @@ function renderOutlook(){
            String(d.getDate()).padStart(2, "0"); })();
   const dateOf = (iso) => { const p = iso.split("-").map(Number);
                             return new Date(p[0], p[1] - 1, p[2]); };
-  b.appendChild(outlookPlot(days, s.temp_normal_c, dateOf));
+  loadHours();
+  const dayHours = outDay ? hoursOn(outDay, todayIso) : [];
+  if (dayHours.length) {
+    const title = outDay === todayIso ? "Next 24 hours"
+      : dateOf(outDay).toLocaleDateString([], {weekday: "long", month: "short", day: "numeric"});
+    b.appendChild(hourHead(esc(title) + ' <span class="faint">· tap the day again for all ten</span>'));
+    b.appendChild(hourlyPlot(dayHours));
+    b.appendChild(hourStrip(dayHours, outDay === todayIso));
+  } else {
+    b.appendChild(outlookPlot(days, s.temp_normal_c, dateOf));
+  }
 
   // The forecaster's own words for the next two periods — "Tonight" and
   // "Sunday" — which are what a person asks the outlook for. The rest of the
   // periods are in the strip below as numbers.
   const nws = s.nws || {};
-  const periods = nws.available ? (nws.periods || []).slice(0, 2) : [];
+  // They step aside while a day is open: they are about tonight and
+  // tomorrow, not the day tapped, and a short screen needs their room for
+  // its hours, which otherwise got none at all.
+  const periods = nws.available && !dayHours.length ? (nws.periods || []).slice(0, 2) : [];
   if (periods.length) {
     const words = el("div", "nwswords");
     for (const p of periods) {
@@ -5274,7 +5537,9 @@ function renderOutlook(){
   const strip = el("div","fc-strip");
   for (const d of days) {
     const w = wmo(d.code, true);
-    const cell = el("div","fc-day" + (d.date === todayIso ? " today" : ""));
+    const cell = el("div","fc-day" + (d.date === todayIso ? " today" : "") +
+                         (d.date === outDay ? " open" : ""));
+    cell.dataset.day = d.date;
     cell.innerHTML =
       '<div class="k">' + esc(d.date === todayIso ? "Today" : weekday(d.date)) + '</div>' +
       '<div class="date">' + esc(dateOf(d.date).toLocaleDateString([],
@@ -5301,14 +5566,20 @@ function renderOutlook(){
   const wet  = pick("pop",    (v, a) => v > a);
   // News first, credit last: on a narrow screen the line is cut from the
   // end, and the forecaster's office is the part that can go.
+  // An open day's line is about that day; the ten days' is about them.
   const bits = [];
-  if (fc.winter) bits.push({hard: "Hard freeze", freeze: "Freeze", frost: "Frost"}[fc.winter.kind] + " " +
-                           (fc.winter.when === "tonight" ? "tonight" : fc.winter.when.slice(0, 3)));
-  const snowTotal = days.reduce((t, d) => t + (snowy(d) ? d.snow_cm : 0), 0);
-  if (snowTotal > 0) bits.push("Snow " + snowAmt(snowTotal));
-  if (warm) bits.push("Warmest " + fg(temp(warm.tmax_c)) + "° " + name(warm));
-  if (cold) bits.push("Coolest " + fg(temp(cold.tmin_c)) + "° " + name(cold));
-  if (wet && wet.pop > 0) bits.push("Wettest " + wet.pop + "% " + name(wet));
+  if (dayHours.length) {
+    bits.push(hourNews(dayHours, outDay === todayIso ? whenName : hourName));
+  } else {
+    if (outDay) bits.push((hourly && hourly.error) || "Fetching the hours…");
+    if (fc.winter) bits.push({hard: "Hard freeze", freeze: "Freeze", frost: "Frost"}[fc.winter.kind] + " " +
+                             (fc.winter.when === "tonight" ? "tonight" : fc.winter.when.slice(0, 3)));
+    const snowTotal = days.reduce((t, d) => t + (snowy(d) ? d.snow_cm : 0), 0);
+    if (snowTotal > 0) bits.push("Snow " + snowAmt(snowTotal));
+    if (warm) bits.push("Warmest " + fg(temp(warm.tmax_c)) + "° " + name(warm));
+    if (cold) bits.push("Coolest " + fg(temp(cold.tmin_c)) + "° " + name(cold));
+    if (wet && wet.pop > 0) bits.push("Wettest " + wet.pop + "% " + name(wet));
+  }
   if (periods.length) bits.push("Words: NWS " + (nws.office || "") + (nws.updated ? " · " + clock(nws.updated) : ""));
   b.appendChild(caption(bits.join(" · ") || (fc.source || "")));
   host.replaceChildren(c);
@@ -6893,12 +7164,13 @@ function toggleOutlook(force, fromHistory){
   if (!fromHistory) {
     const ours = !!(history.state && history.state.outlook);
     if (!on && ours) {
-      if (!leavingOutlook) { leavingOutlook = true; history.back(); }
+      if (!leavingOutlook) { leavingOutlook = true; history.go(history.state.day ? -2 : -1); }
       return;                               // popstate does the closing
     }
     if (on && !ours) history.pushState({outlook: true}, "");
   }
   if (on) outlookSince = Date.now();
+  outDay = on ? (history.state && history.state.day) || null : null;
   const swap = () => {
     document.body.classList.toggle("show-outlook", on);
     if (on) {
@@ -6972,6 +7244,8 @@ window.addEventListener("popstate", () => {
   const outlook = !!(history.state && history.state.outlook);
   if (outlook !== document.body.classList.contains("show-outlook"))
     toggleOutlook(outlook, true);
+  const day = (history.state && history.state.day) || null;
+  if (outlook && day !== outDay) { outDay = day; renderOutlook(); }
   const net = !!(history.state && history.state.netpage);
   if (net !== document.body.classList.contains("show-net"))
     toggleNet(net, true);
@@ -6983,11 +7257,14 @@ window.addEventListener("popstate", () => {
     toggleBolt(bp, true);
 });
 
-/* The whole outlook is the way back, header included: nothing on it is
-   clickable, and the header alone is a thin strip for a remote's pointer. It
-   began TV-only and was widened to every screen by the owner's choice. The
-   flip button stops its own click, so it cannot fire this as well. */
-document.getElementById("outlook").addEventListener("click", () => {
+/* The whole outlook is the way back, header included, but for its days: a
+   day opens its hours, and the same day again closes them. The header alone
+   is a thin strip for a remote's pointer. It began TV-only and was widened to
+   every screen by the owner's choice. The flip button stops its own click,
+   so it cannot fire this as well. */
+document.getElementById("outlook").addEventListener("click", (e) => {
+  const day = e.target.closest(".fc-day[data-day]");
+  if (day) { openDay(day.dataset.day === outDay ? null : day.dataset.day); return; }
   toggleOutlook(false);
 });
 

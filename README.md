@@ -372,6 +372,15 @@ checked against the Host.
 ## Changelog
 
 ### v3.5.0
+- **More on the iPhone Duo's inner screen.** Unfolded, three cards carry
+  more than they do anywhere else: Temperature shows its 24-hour trace, Air
+  quality adds a second row (nitrogen dioxide, sulphur dioxide, carbon
+  monoxide, dust), and the Forecast shows six days ahead instead of three.
+  Those three get the room rather than every card growing — Temperature and
+  Air two rows tall, the Forecast the full width — and the grid packs densely
+  so nothing gapes, which can move a card a place earlier. The extra content
+  is built only in the Duo layout and hidden on its cover, so the wall
+  display and the desktop are exactly as they were, down to the page itself.
 - **An iPhone Duo layout.** `?duo`, or the Appearance toggle, turns the page
   into a phone app for Apple's foldable, and is remembered on that device
   from then on. The cover screen (folded) keeps the phone layout's one card

@@ -542,6 +542,10 @@ body.tv.testall #testtag{padding-inline:1.6em}
 .fc-hl{font-size:var(--fs-value-sm);font-weight:600;white-space:nowrap}
 .fc-hl .sep{color:var(--faint);margin:0 .18em}
 .fc-pop{font-size:var(--fs-label);color:var(--cold);min-height:1em}
+/* Detail the cards build only in the iPhone Duo layout, for its inner screen,
+   and show only there (see the Duo block). Hidden on the cover, it takes no
+   room and the fit pass never sees it. */
+#card-fc .fc-day.fc-more,#card-air .air-more{display:none}
 .moonrow{display:flex;align-items:center;justify-content:space-around;gap:.6em;
          flex:0 0 auto}
 #card-sky .card-body{gap:clamp(1px,.8cqh,6px)}
@@ -1489,6 +1493,17 @@ body.tv .sheet .linkbtn{display:inline-flex}
     body.duo .card-body{justify-content:center;gap:clamp(3px,1.4cqh,12px)}
     /* The tree behind the wind card was drawn for a wide card; keep it quiet. */
     body.duo .tree{width:min(40cqw,30cqh);opacity:.22;top:52%}
+
+    /* Richer detail. Three cards carry more here than anywhere else, and
+       get the room for it rather than every card growing: Temperature its
+       24-hour trace and Air its second row of pollutants, each two rows
+       tall; the Forecast six days ahead, the full width. dense fills the
+       hole a full-width card can leave, so nothing gapes. */
+    body.duo #grid{grid-auto-flow:row dense}
+    body.duo #card-temp,body.duo #card-air{grid-row:span 2}
+    body.duo #card-fc{grid-column:span 2}
+    body.duo #card-fc .fc-day.fc-more{display:flex}
+    body.duo #card-air .air-more{display:flex}
   }
 }
 </style>
@@ -3080,10 +3095,14 @@ function buildForecast(s){
      small:true, inline:true},
   ]));
 
+  // Three days ahead on the card. In the iPhone Duo layout three more are
+  // built for its inner screen, which has the width for six; CSS hides them
+  // on the cover. Only in that layout, so every other page is as it was.
+  const ahead = document.body.classList.contains("duo") ? 6 : 3;
   const strip = el("div","fc-strip");
-  for (const day of days.slice(1, 4)) {
+  for (const [i, day] of days.slice(1, 1 + ahead).entries()) {
     const w = wmo(day.code, true);
-    const cell = el("div","fc-day");
+    const cell = el("div","fc-day" + (i >= 3 ? " fc-more" : ""));
     cell.innerHTML =
       '<div class="k">' + esc(weekday(day.date)) + '</div>' +
       '<div class="fc-ico">' + wi(w.glyph) + '</div>' +
@@ -3547,6 +3566,19 @@ function buildAirQuality(s){
     {k:"PM10",  v:n(a.pm10),  small:true, sub:"µg/m³"},
     {k:"Ozone", v:n(a.ozone), small:true, sub:"µg/m³"},
   ]));
+  // The rest of what Open-Meteo reports, all in µg/m³ like the row above.
+  // Built only in the iPhone Duo layout, for its inner screen, which has the
+  // room for a second row; CSS hides it on the cover.
+  if (document.body.classList.contains("duo")) {
+    const more = cells([
+      {k:"NO₂",  v:n(a.nitrogen_dioxide), small:true, sub:"µg/m³"},
+      {k:"SO₂",  v:n(a.sulphur_dioxide),  small:true, sub:"µg/m³"},
+      {k:"CO",   v:n(a.carbon_monoxide),  small:true, sub:"µg/m³"},
+      {k:"Dust", v:n(a.dust),             small:true, sub:"µg/m³"},
+    ]);
+    more.classList.add("air-more");
+    b.appendChild(more);
+  }
   b.appendChild(caption("Open-Meteo", "faint"));
   return c;
 }

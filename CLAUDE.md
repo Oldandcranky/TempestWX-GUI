@@ -262,9 +262,14 @@ Run the real server alongside it — `python3 tempest_server.py --demo` — and:
 - **Seed `tempest_history.json`** to fake a record: rain days, temperature
   days, sample series. That is how a year of rainfall or a fresh install gets
   tested.
-- **Use `page.$eval(sel, el => el.click())`.** The two-second rebuild detaches
-  elements constantly, so `page.click()` and `element.screenshot()` fail with
-  "element is not stable". Screenshot with `page.screenshot({clip})` instead.
+- **Tap with `tapLive(page, sel)`** (in `tests/viewports.js`). The two-second
+  rebuild detaches elements constantly, so `page.click()` and
+  `element.screenshot()` fail with "element is not stable". `page.$eval` is
+  no cure either: it finds the element in one round trip and runs on it in
+  another, so now and then it clicks a detached card, whose tap never reaches
+  the listener on `#grid` or `#outlook`, or reads an empty computed style.
+  Query and act inside one `page.evaluate`. Screenshot with
+  `page.screenshot({clip})` instead.
 - **Measure at several viewports** — 414, 1024, 1280, 1920, 1920×720, 2560 —
   and assert `scrollHeight - clientHeight` *and* `scrollWidth - clientWidth`
   are zero on `.card-body`, plus `--fit` where it matters.

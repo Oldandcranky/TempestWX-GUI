@@ -372,6 +372,15 @@ checked against the Host.
 ## Changelog
 
 ### v3.5.0
+- **More on the iPhone Duo's inner screen.** Unfolded, three cards carry
+  more than they do anywhere else: Temperature shows its 24-hour trace, Air
+  quality adds a second row (nitrogen dioxide, sulphur dioxide, carbon
+  monoxide, dust), and the Forecast shows six days ahead instead of three.
+  Those three get the room rather than every card growing — Temperature and
+  Air two rows tall, the Forecast the full width — and the grid packs densely
+  so nothing gapes, which can move a card a place earlier. The extra content
+  is built only in the Duo layout and hidden on its cover, so the wall
+  display and the desktop are exactly as they were, down to the page itself.
 - **A long outlook caption shrinks a little before it is cut.** In Inter, the
   font the page asks for first, a winter line ("Hard freeze Tue · Snow 8.4 in ·
   Warmest … · Words: NWS LOT …") ran 4% past a full 1920 screen and lost its

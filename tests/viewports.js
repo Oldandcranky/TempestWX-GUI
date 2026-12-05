@@ -404,7 +404,9 @@ console.log = (...args) => {
     // whole dashboard two across, scrolling freely. Both are measured the way
     // the cards are — nothing may overflow its card — plus the column count,
     // that the page never scrolls sideways, the mode is on, the snap is on
-    // the cover and off inside, and the forecast leads the cover.
+    // the cover and off inside, and the forecast leads the cover. The inner
+    // screen's richer detail — six forecast days, a second row of pollutants,
+    // a readable temperature trace — must show inside and stay off the cover.
     const bad = [];
     await abreast([[382, 600, 1, true, 'cover'], [626, 900, 2, false, 'inner']],
       async ([width, height, cols, snaps, which]) => {
@@ -433,8 +435,19 @@ console.log = (...args) => {
             sideways: document.documentElement.scrollWidth - innerWidth,
             snap: getComputedStyle(document.documentElement).scrollSnapType,
             first: top && top.id,
+            // The inner screen's richer detail, and its absence on the cover.
+            fcDays: [...document.querySelectorAll('#card-fc .fc-day')]
+                      .filter(n => n.getBoundingClientRect().height > 0).length,
+            airRows: [...document.querySelectorAll('#card-air .row')]
+                       .filter(n => n.getBoundingClientRect().height > 0).length,
+            trace: (() => { const t = document.querySelector('#card-temp .temptrace svg');
+                            return t ? Math.round(t.getBoundingClientRect().height) : 0; })(),
           };
         });
+        const [days, rows] = snaps ? [3, 1] : [6, 2];
+        if (shape.fcDays !== days) bad.push([which, 'the forecast shows ' + shape.fcDays + ' days, not ' + days]);
+        if (shape.airRows !== rows) bad.push([which, 'air quality shows ' + shape.airRows + ' rows, not ' + rows]);
+        if (!snaps && shape.trace < 40) bad.push([which, 'the temperature trace is ' + shape.trace + 'px tall, too short to read']);
         if (!shape.duo) bad.push([which, 'the duo layout did not turn on']);
         if (shape.cols !== cols) bad.push([which, 'laid out ' + shape.cols + ' columns, not ' + cols]);
         if (shape.sideways > 1) bad.push([which, 'the page scrolls sideways by ' + shape.sideways + 'px']);

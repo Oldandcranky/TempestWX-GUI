@@ -391,14 +391,15 @@ console.log = (...args) => {
   // ── the iPhone Duo: the cover's stack, the inner screen's grid ──
   section("the iPhone Duo, cover and inner", async () => {
     // Apple's foldable, by the width Safari hands each screen (it cannot tell
-    // a page which it is on): the cover folded (~382) a single column of
-    // compact cards, the inner screen unfolded (~626) the whole dashboard two
-    // across. Both are measured the way the cards are — nothing may overflow
-    // its card — plus the column count, that the page never scrolls sideways,
-    // the mode is on, and the one-card snap has stood down for a free scroll.
+    // a page which it is on): the cover folded (~382) one card per screen
+    // with the snap, led by the forecast; the inner screen unfolded (~626) the
+    // whole dashboard two across, scrolling freely. Both are measured the way
+    // the cards are — nothing may overflow its card — plus the column count,
+    // that the page never scrolls sideways, the mode is on, the snap is on
+    // the cover and off inside, and the forecast leads the cover.
     const bad = [];
-    await abreast([[382, 600, 1, 'cover'], [626, 900, 2, 'inner']],
-      async ([width, height, cols, which]) => {
+    await abreast([[382, 600, 1, true, 'cover'], [626, 900, 2, false, 'inner']],
+      async ([width, height, cols, snaps, which]) => {
       const page = await browser.newPage({ viewport: { width, height } });
       const noise = [];
       page.on('pageerror', e => noise.push('pageerror: ' + e.message));
@@ -413,17 +414,25 @@ console.log = (...args) => {
         await page.waitForTimeout(SETTLE_MS);
         for (const [id, why] of await page.evaluate(measure, '#grid'))
           bad.push([which + ' ' + id, why]);
-        const shape = await page.evaluate(() => ({
-          duo: document.body.classList.contains('duo'),
-          cols: getComputedStyle(document.getElementById('grid'))
-                  .gridTemplateColumns.split(' ').filter(Boolean).length,
-          sideways: document.documentElement.scrollWidth - innerWidth,
-          snap: getComputedStyle(document.documentElement).scrollSnapType,
-        }));
+        const shape = await page.evaluate(() => {
+          const cards = [...document.querySelectorAll('#grid .card[id]')];
+          const top = cards.reduce((a, c) =>
+            c.getBoundingClientRect().top < a.getBoundingClientRect().top ? c : a, cards[0]);
+          return {
+            duo: document.body.classList.contains('duo'),
+            cols: getComputedStyle(document.getElementById('grid'))
+                    .gridTemplateColumns.split(' ').filter(Boolean).length,
+            sideways: document.documentElement.scrollWidth - innerWidth,
+            snap: getComputedStyle(document.documentElement).scrollSnapType,
+            first: top && top.id,
+          };
+        });
         if (!shape.duo) bad.push([which, 'the duo layout did not turn on']);
         if (shape.cols !== cols) bad.push([which, 'laid out ' + shape.cols + ' columns, not ' + cols]);
         if (shape.sideways > 1) bad.push([which, 'the page scrolls sideways by ' + shape.sideways + 'px']);
-        if (shape.snap !== 'none') bad.push([which, 'the one-card snap is still on (' + shape.snap + ')']);
+        if (snaps && shape.snap === 'none') bad.push([which, 'the one-card snap is off']);
+        if (!snaps && shape.snap !== 'none') bad.push([which, 'the one-card snap is still on (' + shape.snap + ')']);
+        if (snaps && shape.first !== 'card-fc') bad.push([which, 'leads with ' + shape.first + ', not the forecast']);
         for (const line of noise) bad.push([which, line]);
       } catch (e) {
         bad.push([which, e.message.split('\n')[0]]);

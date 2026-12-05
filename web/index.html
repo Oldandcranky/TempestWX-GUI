@@ -1425,6 +1425,79 @@ body.tv .sheet .linkbtn{display:inline-flex}
   footer #station{display:none}
   footer .clockhold{min-width:0}
 }
+
+/* ───────────────────────── iPhone Duo ─────────────────────────────────
+   A layout for Apple's foldable (?duo, or the Appearance toggle). Both of
+   its screens are narrower than 720px, so the one-card-per-screen phone
+   layout above already claims them; everything here is inside that same
+   720px bound and overrides it. The cover screen (folded, Safari gives it
+   ~382px) gets a scrolling stack of compact cards; the inner screen
+   (unfolded, ~626px) gets the whole dashboard two across. Safari on the Duo
+   cannot tell a page which screen it is on — the Viewport Segments and
+   Device Posture APIs are off by default — so the split is by width alone,
+   at 540px, which is well clear of either screen's real width. The look
+   follows Apple's: SF type, rounded raised cards, room around them, and a
+   frosted footer. Nothing here applies above 720px, so the wall display and
+   the desktop are untouched whether or not ?duo is on. */
+@media (max-width:720px){
+  /* Free scroll, no snap. The snap lived on the <html> scroller and on each
+     card, so both are stood down. */
+  html.duo{scroll-snap-type:none}
+  body.duo{
+    scroll-snap-type:none; overflow:visible;
+    font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",Inter,system-ui,sans-serif;
+    --gap:13px; --radius:20px; --inset-radius:12px;
+    --duo-shadow:0 1px 3px #0006, 0 10px 28px -14px #0009;
+  }
+  html[data-theme="light"] body.duo{
+    --duo-shadow:0 1px 2px #0000001a, 0 12px 30px -16px #00000026;
+  }
+  /* Roomy gutters that keep clear of the notch and the home bar. */
+  body.duo #app{
+    padding:max(var(--gap),env(safe-area-inset-top))
+            max(var(--gap),env(safe-area-inset-right)) 0
+            max(var(--gap),env(safe-area-inset-left));
+  }
+  body.duo .card{
+    scroll-snap-align:none; scroll-snap-stop:normal;
+    border-radius:var(--radius); box-shadow:var(--duo-shadow);
+  }
+  /* A Duo card is short and wide (cover) or near-square (inner), never a
+     screen tall, so the tall-card rule above that leans almost all on width
+     is wrong here: balance the type on both axes again, and let the fit pass
+     trim whatever still does not clear its card. */
+  body.duo .card{
+    --fs-hero:calc(clamp(1.9rem,min(27cqh,16cqw),4rem)*var(--fit));
+    --fs-unit:calc(clamp(.8rem,min(9cqh,5cqw),1.5rem)*var(--fit));
+    --fs-value:calc(clamp(.8rem,min(9cqh,5.2cqw),1.6rem)*var(--fit));
+    --fs-value-sm:calc(clamp(.72rem,min(7cqh,4.4cqw),1.3rem)*var(--fit));
+    --fs-title:calc(clamp(.72rem,min(7cqh,4cqw),1.05rem)*var(--fit));
+    --fs-label:calc(clamp(.66rem,min(6.5cqh,3.6cqw),1rem)*var(--fit));
+  }
+  body.duo .card-body{justify-content:center;gap:clamp(3px,1.4cqh,12px)}
+  /* The tree behind the wind card was drawn for a wide card; keep it quiet. */
+  body.duo .tree{width:min(40cqw,30cqh);opacity:.22;top:52%}
+  /* A frosted footer and alert strip, iOS style. */
+  body.duo footer,body.duo #alerts{
+    background:color-mix(in srgb,var(--bg) 72%,transparent);
+    -webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);
+  }
+
+  /* COVER — folded: one column, a short stack of compact cards. */
+  @media (max-width:539px){
+    body.duo #grid{
+      grid-template-columns:1fr !important;
+      grid-auto-rows:clamp(172px,34dvh,206px) !important;
+    }
+  }
+  /* INNER — unfolded: the whole dashboard, two across, taller cards. */
+  @media (min-width:540px){
+    body.duo #grid{
+      grid-template-columns:repeat(2,1fr) !important;
+      grid-auto-rows:clamp(188px,24dvh,300px) !important;
+    }
+  }
+}
 </style>
 </head>
 <body>
@@ -4681,6 +4754,15 @@ function screenPanel(panel){
     "for a second, or click it three times, to come back here. " +
     "Add <code style=\"white-space:nowrap\">?tv</code> to the address to start in it.");
   kv2.appendChild(tvNote);
+  kv2.appendChild(el("span", "k2", "iPhone Duo"));
+  const duo = el("span", "v2");
+  duo.appendChild(segmented([["off", "Off"], ["on", "On"]],
+    document.body.classList.contains("duo") ? "on" : "off", (v) => setDuo(v === "on"), "iPhone Duo"));
+  kv2.appendChild(duo);
+  const duoNote = el("small", "span2", "A layout for Apple's foldable: a stack of cards on the cover " +
+    "screen, the whole dashboard on the inner one. " +
+    "Add <code style=\"white-space:nowrap\">?duo</code> to the address to start in it.");
+  kv2.appendChild(duoNote);
   look.appendChild(kv2);
 
   const keys = el("div", "sheet");
@@ -7071,6 +7153,20 @@ function setTv(on){
   if (on) url.searchParams.set("tv", "1"); else url.searchParams.delete("tv");
   history.replaceState(history.state, "", url);   // keep the outlook's entry
 }
+/* The iPhone Duo layout. The class goes on <html> as well as <body> because
+   the phone scroller and its snap live on <html>, and ?duo must stand that
+   snap down. The grid's columns and rows change, so the fit cache is dropped
+   and the cards remeasured. */
+function setDuo(on){
+  document.documentElement.classList.toggle("duo", on);
+  document.body.classList.toggle("duo", on);
+  const url = new URL(location.href);
+  if (on) url.searchParams.set("duo", "1"); else url.searchParams.delete("duo");
+  history.replaceState(history.state, "", url);
+  measureChrome();
+  fitCache.clear();
+  if (last) fitCards();
+}
 
 /* The map page is the Radar card's loop at the size of the screen. It was
    Windy's embed, which sat paused behind a play button; now it moves as the
@@ -7397,7 +7493,14 @@ document.addEventListener("keydown", (e) => {
 (function init(){
   let saved = null;
   try { saved = localStorage.getItem("theme"); } catch (e) {}
-  applyTheme(saved === "light" ? "light" : "dark");
+  const duoWanted = new URLSearchParams(location.search).has("duo");
+  // The wall display defaults to dark; the Duo, where this is a phone app,
+  // follows the system instead until the Theme control is touched.
+  if (!saved && duoWanted && window.matchMedia("(prefers-color-scheme: light)").matches)
+    applyTheme("light");
+  else
+    applyTheme(saved === "light" ? "light" : "dark");
+  if (duoWanted) setDuo(true);
   if (new URLSearchParams(location.search).has("tv")) setTv(true);
   if (TESTALL) {
     document.body.classList.add("testall");

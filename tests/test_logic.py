@@ -415,11 +415,13 @@ class OneBannerPerStatement(unittest.TestCase):
         self.assertEqual(len(out), 2)
 
     def test_an_alert_past_its_end_is_over_whatever_the_feed_says(self):
-        import time as _t
-        late = _t.mktime((2026, 9, 27, 9, 45, 0, 0, 0, -1))          # 9:45 local, after a 9:30 end
+        # The alert's end carries its own offset, so the clock it is judged
+        # against must too: the machine running the tests may not be in Chicago.
+        cdt = datetime.timezone(datetime.timedelta(hours=-5))
+        late = datetime.datetime(2026, 9, 27, 9, 45, tzinfo=cdt).timestamp()   # after a 9:30 end
         out = server.AlertsFetcher.parse({"features": [self.feat("2026-09-27T07:08:00-05:00", "Fog.")]}, now=late)
         self.assertEqual(out, [])
-        early = _t.mktime((2026, 9, 27, 9, 0, 0, 0, 0, -1))
+        early = datetime.datetime(2026, 9, 27, 9, 0, tzinfo=cdt).timestamp()
         self.assertEqual(len(server.AlertsFetcher.parse({"features": [self.feat("2026-09-27T07:08:00-05:00", "Fog.")]}, now=early)), 1)
 
     def test_the_text_is_unwrapped_but_keeps_its_paragraphs(self):

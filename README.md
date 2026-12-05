@@ -372,6 +372,10 @@ checked against the Host.
 ## Changelog
 
 ### v3.5.0
+- **The alert-end test no longer depends on the host's time zone.** It built
+  "9:45" with the host's local clock against an end written as -05:00, so on
+  a UTC machine 9:45 came before the 9:30 end and the test failed. It now
+  gives its instants the same offset as the alert. The code was never wrong.
 - **An iPhone Duo layout.** `?duo`, or the Appearance toggle, turns the page
   into a phone app for Apple's foldable: the cover screen (folded) gets a
   scrolling stack of compact cards, and the inner screen (unfolded) the whole

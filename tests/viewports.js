@@ -794,9 +794,20 @@ console.log = (...args) => {
         // By position: the card is rebuilt every two seconds, too often for page.hover.
         const at_ = await page.evaluate(() => { const r = document.querySelector('#card-claude .card-title').getBoundingClientRect();
           return {x: r.x + r.width / 2, y: r.y + r.height / 2}; });
-        await page.mouse.move(at_.x, at_.y);
-        await page.waitForTimeout(300);
-        const lit = await page.evaluate(() => getComputedStyle(document.querySelector('#card-claude .flipbtn')).color);
+        // Hover is worked out when the pointer moves, and a card rebuilt under
+        // a pointer that has not moved since can come up unhovered: :hover
+        // stops at #grid. So a reading counts only from the card the pointer
+        // arrived on. It is marked first, and if the mark is gone the
+        // pointer goes round again.
+        let lit = null;
+        for (let i = 0; i < 3 && lit === null; i++) {
+          await page.mouse.move(0, 0);
+          await page.evaluate(() => { document.querySelector('#card-claude').dataset.arrived = '1'; });
+          await page.mouse.move(at_.x, at_.y);
+          await page.waitForTimeout(300);
+          lit = await page.evaluate(() => { const c = document.querySelector('#card-claude');
+            return c.dataset.arrived ? getComputedStyle(c.querySelector('.flipbtn')).color : null; });
+        }
         const accent = await page.evaluate(() => { const p = document.createElement('i'); p.style.color = 'var(--accent)';
           document.body.appendChild(p); const c = getComputedStyle(p).color; p.remove(); return c; });
         if (lit !== accent || lit === still) bad.push(at + ': hovering the AI status card does not light its button (' + still + ' -> ' + lit + ')');

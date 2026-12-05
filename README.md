@@ -387,6 +387,10 @@ checked against the Host.
   string. That was the reliability page's unstable failure, about once in 750
   calls and more often under four lanes. Taps on the grid and the outlook now
   go through `tapLive()`, which finds and clicks in one `page.evaluate`.
+  The hover check had a second race. A card rebuilt under a pointer that had
+  not moved came up unhovered, and the suite's three-second settle put the
+  check right over the 4 s rebuild. It now reads only from the card the
+  pointer arrived on, and moves the pointer again if that card was replaced.
 - **The failed-save test fails the save as root too.** It made its folder
   read-only, which root writes straight through, so in the cloud container
   the failure it is about never happened. It now blocks each file's temporary

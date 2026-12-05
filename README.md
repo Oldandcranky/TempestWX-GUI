@@ -372,6 +372,10 @@ checked against the Host.
 ## Changelog
 
 ### v3.5.0
+- **The failed-save test fails the save as root too.** It made its folder
+  read-only, which root writes straight through, so in the cloud container
+  the failure it is about never happened. It now blocks each file's temporary
+  copy with a directory, which no user can open as a file.
 - **The alert-end test no longer depends on the host's time zone.** It built
   "9:45" with the host's local clock against an end written as -05:00, so on
   a UTC machine 9:45 came before the 9:30 end and the test failed. It now

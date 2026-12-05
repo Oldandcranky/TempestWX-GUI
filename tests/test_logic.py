@@ -2581,8 +2581,11 @@ class KeepingTheRecordSafe(unittest.TestCase):
 
     def test_a_failed_save_is_said_and_then_unsaid(self):
         h = self.filled()
-        folder = os.path.dirname(h.path)
-        os.chmod(folder, 0o555)
+        # A directory where each file's temporary copy goes: root writes
+        # through a read-only folder, but not even root can open one of these.
+        blocks = [p + ".tmp" for p in (h.path, h.days_path)]
+        for b in blocks:
+            os.mkdir(b)
         try:
             h.save(force=True)
             status = h.storage_status()
@@ -2590,7 +2593,8 @@ class KeepingTheRecordSafe(unittest.TestCase):
             self.assertIn("Cannot save", status["error"])
             self.assertIsNotNone(status["failing_since"])
         finally:
-            os.chmod(folder, 0o755)
+            for b in blocks:
+                os.rmdir(b)
         h.save(force=True)
         self.assertTrue(h.storage_status()["ok"])
         self.assertIsNone(h.storage_status()["failing_since"])

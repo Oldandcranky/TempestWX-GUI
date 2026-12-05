@@ -388,6 +388,58 @@ console.log = (...args) => {
     await page.close();
   });
 
+  // ── the iPhone Duo: the cover's stack, the inner screen's grid ──
+  section("the iPhone Duo, cover and inner", async () => {
+    // Apple's foldable, by the width Safari hands each screen (it cannot tell
+    // a page which it is on): the cover folded (~382) a single column of
+    // compact cards, the inner screen unfolded (~626) the whole dashboard two
+    // across. Both are measured the way the cards are — nothing may overflow
+    // its card — plus the column count, that the page never scrolls sideways,
+    // the mode is on, and the one-card snap has stood down for a free scroll.
+    const bad = [];
+    await abreast([[382, 600, 1, 'cover'], [626, 900, 2, 'inner']],
+      async ([width, height, cols, which]) => {
+      const page = await browser.newPage({ viewport: { width, height } });
+      const noise = [];
+      page.on('pageerror', e => noise.push('pageerror: ' + e.message));
+      page.on('console', m => { if (m.type() === 'error') noise.push('console: ' + m.text()); });
+      await page.route('**/api/state', route => route.fulfill({
+        status: 200, contentType: 'application/json; charset=utf-8',
+        body: JSON.stringify(freshen()),
+      }));
+      try {
+        await page.goto(BASE + '/?duo', { waitUntil: 'networkidle' });
+        await page.waitForSelector('#grid .card[id]', { state: 'attached' });
+        await page.waitForTimeout(SETTLE_MS);
+        for (const [id, why] of await page.evaluate(measure, '#grid'))
+          bad.push([which + ' ' + id, why]);
+        const shape = await page.evaluate(() => ({
+          duo: document.body.classList.contains('duo'),
+          cols: getComputedStyle(document.getElementById('grid'))
+                  .gridTemplateColumns.split(' ').filter(Boolean).length,
+          sideways: document.documentElement.scrollWidth - innerWidth,
+          snap: getComputedStyle(document.documentElement).scrollSnapType,
+        }));
+        if (!shape.duo) bad.push([which, 'the duo layout did not turn on']);
+        if (shape.cols !== cols) bad.push([which, 'laid out ' + shape.cols + ' columns, not ' + cols]);
+        if (shape.sideways > 1) bad.push([which, 'the page scrolls sideways by ' + shape.sideways + 'px']);
+        if (shape.snap !== 'none') bad.push([which, 'the one-card snap is still on (' + shape.snap + ')']);
+        for (const line of noise) bad.push([which, line]);
+      } catch (e) {
+        bad.push([which, e.message.split('\n')[0]]);
+      }
+      await page.close();
+    });
+    checked += 2;
+    if (bad.length === 0) {
+      console.log('  ok   iPhone Duo  cover + inner');
+    } else {
+      failures += bad.length;
+      console.log('  FAIL iPhone Duo  cover + inner');
+      for (const [id, why] of bad) console.log('         ' + String(id).padEnd(14) + why);
+    }
+  });
+
   // ── the phone footer, at the widest the clock and date ever get ──
   section("the phone footer at its widest minute", async () => {
     // 12:59:59 AM on a Wednesday in May. A two-digit hour, AM (a hair wider

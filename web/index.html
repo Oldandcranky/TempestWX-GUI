@@ -1489,6 +1489,10 @@ body.tv .sheet .linkbtn{display:inline-flex}
       grid-template-columns:1fr !important;
       grid-auto-rows:clamp(172px,34dvh,206px) !important;
     }
+    /* The forecast leads the cover stack — the glance a phone is opened for.
+       order moves it visually only, so the inner screen and the wall display
+       keep the configured card order. */
+    body.duo #card-fc{order:-1}
   }
   /* INNER — unfolded: the whole dashboard, two across, taller cards. */
   @media (min-width:540px){
@@ -4760,7 +4764,7 @@ function screenPanel(panel){
     document.body.classList.contains("duo") ? "on" : "off", (v) => setDuo(v === "on"), "iPhone Duo"));
   kv2.appendChild(duo);
   const duoNote = el("small", "span2", "A layout for Apple's foldable: a stack of cards on the cover " +
-    "screen, the whole dashboard on the inner one. " +
+    "screen, the whole dashboard on the inner one. Remembered on this device once set. " +
     "Add <code style=\"white-space:nowrap\">?duo</code> to the address to start in it.");
   kv2.appendChild(duoNote);
   look.appendChild(kv2);
@@ -7155,11 +7159,14 @@ function setTv(on){
 }
 /* The iPhone Duo layout. The class goes on <html> as well as <body> because
    the phone scroller and its snap live on <html>, and ?duo must stand that
-   snap down. The grid's columns and rows change, so the fit cache is dropped
-   and the cards remeasured. */
+   snap down. The choice is remembered for this browser, like the theme and
+   the TV layout, so the Duo keeps it without ?duo on every visit. The grid's
+   columns and rows change, so the fit cache is dropped and the cards
+   remeasured. */
 function setDuo(on){
   document.documentElement.classList.toggle("duo", on);
   document.body.classList.toggle("duo", on);
+  try { if (on) localStorage.setItem("duo", "1"); else localStorage.removeItem("duo"); } catch (e) {}
   const url = new URL(location.href);
   if (on) url.searchParams.set("duo", "1"); else url.searchParams.delete("duo");
   history.replaceState(history.state, "", url);
@@ -7491,9 +7498,12 @@ document.addEventListener("keydown", (e) => {
 });
 
 (function init(){
-  let saved = null;
+  let saved = null, savedDuo = false;
   try { saved = localStorage.getItem("theme"); } catch (e) {}
-  const duoWanted = new URLSearchParams(location.search).has("duo");
+  try { savedDuo = !!localStorage.getItem("duo"); } catch (e) {}
+  // ?duo turns it on and is remembered; a remembered choice turns it on with
+  // no ?duo in the address.
+  const duoWanted = new URLSearchParams(location.search).has("duo") || savedDuo;
   // The wall display defaults to dark; the Duo, where this is a phone app,
   // follows the system instead until the Theme control is touched.
   if (!saved && duoWanted && window.matchMedia("(prefers-color-scheme: light)").matches)

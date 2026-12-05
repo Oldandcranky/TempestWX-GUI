@@ -372,6 +372,14 @@ checked against the Host.
 ## Changelog
 
 ### v3.5.0
+- **Taps in the geometry suite can no longer miss a rebuilt card.**
+  `page.$eval` finds an element in one round trip and runs on it in a second,
+  and the grid and the outlook are rebuilt every two seconds. A card replaced
+  in between was clicked while detached, so the tap never reached the listener
+  on `#grid` and the page stayed shut. Reading its computed style gave an empty
+  string. That was the reliability page's unstable failure, about once in 750
+  calls and more often under four lanes. Taps on the grid and the outlook now
+  go through `tapLive()`, which finds and clicks in one `page.evaluate`.
 - **The failed-save test fails the save as root too.** It made its folder
   read-only, which root writes straight through, so in the cloud container
   the failure it is about never happened. It now blocks each file's temporary

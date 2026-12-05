@@ -108,6 +108,14 @@ const freshen = () => {
   return s;
 };
 
+// A tap on the grid or the outlook, found and clicked in one go. page.$eval
+// takes two round trips, one to find the element and one to run on it, and
+// both are rebuilt every two seconds: a card replaced in between is detached,
+// so its click never reaches the listener on #grid or #outlook and the page
+// it should open stays shut. Seen about once in 750 calls on an idle machine,
+// more under the suite's four lanes.
+const tapLive = (page, sel) => page.evaluate(s => document.querySelector(s).click(), sel);
+
 const measure = (root) => {
   const bad = [];
   for (const card of document.querySelector(root).querySelectorAll('.card[id]')) {
@@ -358,7 +366,7 @@ console.log = (...args) => {
       checked += cards;
 
       // In by the Forecast header, as on the TV; out by the outlook's own.
-      await page.$eval('#card-fc .card-head', el => el.click());
+      await tapLive(page, '#card-fc .card-head');
       await page.waitForTimeout(SETTLE_MS);
       bad.push(...await page.evaluate(measure, '#outlook'));
       bad.push(...await page.evaluate(measureOutlook));
@@ -366,7 +374,7 @@ console.log = (...args) => {
       // Only try the way out if the way in worked, or the failure to open
       // is reported as a missing element instead of as itself.
       if (await page.evaluate(() => document.body.classList.contains('show-outlook'))) {
-        await page.$eval('#outlook .card-head', el => el.click());
+        await tapLive(page, '#outlook .card-head');
         await page.waitForTimeout(1200);
         if (await page.evaluate(() => document.body.classList.contains('show-outlook')))
           bad.push(['outlook', 'its header did not close it']);
@@ -577,7 +585,7 @@ console.log = (...args) => {
       }));
       await page.goto(BASE + (tv ? '/?tv' : '/'), { waitUntil: 'networkidle' });
       await page.waitForTimeout(SETTLE_MS);
-      await page.$eval('#card-internet .card-body', el => el.click());
+      await tapLive(page, '#card-internet .card-body');
       await page.waitForTimeout(1500);
       const at = w + 'x' + h + (tv ? ' TV' : '');
       if (!await page.evaluate(() => document.body.classList.contains('show-net')))
@@ -782,19 +790,19 @@ console.log = (...args) => {
       if (!await page.$('#card-claude .card-head .flipbtn')) bad.push(at + ': the AI status card has no button to its page');
       // Hovering the card lights its button, as on the other cards with a page.
       if (w > 720) {
-        const still = await page.$eval('#card-claude .flipbtn', b => getComputedStyle(b).color);
+        const still = await page.evaluate(() => getComputedStyle(document.querySelector('#card-claude .flipbtn')).color);
         // By position: the card is rebuilt every two seconds, too often for page.hover.
-        const at_ = await page.$eval('#card-claude .card-title', el => { const r = el.getBoundingClientRect();
+        const at_ = await page.evaluate(() => { const r = document.querySelector('#card-claude .card-title').getBoundingClientRect();
           return {x: r.x + r.width / 2, y: r.y + r.height / 2}; });
         await page.mouse.move(at_.x, at_.y);
         await page.waitForTimeout(300);
-        const lit = await page.$eval('#card-claude .flipbtn', b => getComputedStyle(b).color);
+        const lit = await page.evaluate(() => getComputedStyle(document.querySelector('#card-claude .flipbtn')).color);
         const accent = await page.evaluate(() => { const p = document.createElement('i'); p.style.color = 'var(--accent)';
           document.body.appendChild(p); const c = getComputedStyle(p).color; p.remove(); return c; });
         if (lit !== accent || lit === still) bad.push(at + ': hovering the AI status card does not light its button (' + still + ' -> ' + lit + ')');
         await page.mouse.move(0, 0);
       }
-      await page.$eval('#card-claude', el => el.click());          // a tap on the card is the way in
+      await tapLive(page, '#card-claude');          // a tap on the card is the way in
       await page.waitForTimeout(2200);
       if (!asked) bad.push(at + ': opening the page fetched nothing');
       const r = await page.evaluate(() => {
@@ -909,7 +917,7 @@ console.log = (...args) => {
       await page.waitForTimeout(900);
       if (await page.evaluate(() => document.body.classList.contains('show-rel')))
         bad.push(at + ': tapping the page did not close it');
-      await page.$eval('#card-claude', el => el.click());
+      await tapLive(page, '#card-claude');
       await page.waitForTimeout(1200);
       await page.goBack();
       await page.waitForTimeout(900);
@@ -943,7 +951,7 @@ console.log = (...args) => {
       if (h.host[0] !== 'Claude API, claude.ai' || h.host.some(f => f.includes('(')))
         bad.push('relParts keeps a hostname: ' + JSON.stringify(h.host));
       if (h.attr !== '12&quot; display &amp; &lt;b&gt;') bad.push('escAttr leaves a quote: ' + h.attr);
-      await page.$eval('#card-claude', el => el.click());
+      await tapLive(page, '#card-claude');
       await page.waitForTimeout(1500);
       // On the TV a link would open a tab the remote cannot use: no button there.
       const tv = await page.evaluate(() => {
@@ -978,7 +986,7 @@ console.log = (...args) => {
         body: JSON.stringify({available: false, error: 'Nothing recorded yet', since: null, watched_days: 0, services: {}}) }));
       await page.goto(BASE, { waitUntil: 'networkidle' });
       await page.waitForTimeout(SETTLE_MS);
-      await page.$eval('#card-claude', el => el.click());
+      await tapLive(page, '#card-claude');
       await page.waitForTimeout(1500);
       const text = await page.evaluate(() => document.getElementById('relpage').textContent);
       if (!/Nothing recorded yet/i.test(text)) bad.push('empty record: the page says "' + text.slice(0, 80) + '"');
@@ -1135,7 +1143,7 @@ console.log = (...args) => {
         if (!/\d/.test(got.when)) say('no time on the frame: "' + got.when + '"');
         if (!got.covered) say('the map tiles do not cover the card');
         if (!got.centred) say('the station is not at the centre');
-        await page.$eval('#card-radar .radar-host', el => el.click());
+        await tapLive(page, '#card-radar .radar-host');
         await page.waitForTimeout(900);
         if (!await page.evaluate(() => document.body.classList.contains('show-map') && history.state && history.state.map))
           say('a tap did not open the map with a history entry');
@@ -1162,7 +1170,7 @@ console.log = (...args) => {
           say('a tap on the map page did not close it');
         if (await page.evaluate(() => !!document.querySelector('#map .radar-host')))
           say('the map page kept its tiles after closing');
-        await page.$eval('#card-radar .radar-host', el => el.click());
+        await tapLive(page, '#card-radar .radar-host');
         await page.waitForTimeout(900);
         await page.goBack();
         await page.waitForTimeout(900);
@@ -1649,7 +1657,7 @@ console.log = (...args) => {
             if (!/Wind chill -20° · frostbite in 30 min/.test(seen.temp)) bad.push(at + ': the Temperature card says "' + seen.temp + '"');
           }
           if (w > 720) {
-            await page.$eval('#card-fc .card-body', el => el.click());
+            await tapLive(page, '#card-fc .card-body');
             await page.waitForTimeout(1500);
             const out = await page.evaluate(() => {
               const host = document.getElementById('outlook');
@@ -1788,7 +1796,7 @@ console.log = (...args) => {
         await page.waitForTimeout(SETTLE_MS);
         if (asked) bad.push(at + ': the almanac was fetched before the page was opened');
         // In by a tap anywhere on the Records card, as on the TV.
-        await page.$eval('#card-records .card-body', el => el.click());
+        await tapLive(page, '#card-records .card-body');
         await page.waitForTimeout(2200);
         if (!asked) bad.push(at + ': opening the page fetched nothing');
         if (!/warm=26\.67/.test(query) || !/hot=32\.22/.test(query))
@@ -2014,7 +2022,7 @@ console.log = (...args) => {
     if (still.some(n => n !== 'none')) bad.push('reduced motion: the storm still flashes');
     await page.goto(BASE + '/?teststorm=thunder', { waitUntil: 'networkidle' });
     await page.waitForTimeout(SETTLE_MS);
-    if (await page.$eval('#card-bolt', c => { const t = c.querySelector('.thunder'); return !!t && getComputedStyle(t).display !== 'none'; }))
+    if (await page.evaluate(() => { const t = document.querySelector('#card-bolt .thunder'); return !!t && getComputedStyle(t).display !== 'none'; }))
       bad.push('reduced motion: the thunder ring still spreads');
     await page.close();
     failures += bad.length;
@@ -2053,7 +2061,7 @@ console.log = (...args) => {
       const at = name + ' at ' + w + 'x' + h;
       if (asked) bad.push(at + ': the strikes were fetched before the page was opened');
       if (!await page.$('#card-bolt .card-head .flipbtn')) bad.push(at + ': the Lightning card has no button to its page');
-      await page.$eval('#card-bolt', el => el.click());             // a tap on the card is the way in
+      await tapLive(page, '#card-bolt');             // a tap on the card is the way in
       await page.waitForTimeout(2200);
       if (!asked) bad.push(at + ': opening the page fetched nothing');
       const r = await page.evaluate(() => {
@@ -2089,7 +2097,7 @@ console.log = (...args) => {
       await page.$eval('#boltpage .card-head', el => el.click());
       await page.waitForTimeout(900);
       if (await page.evaluate(() => document.body.classList.contains('show-bolt'))) bad.push(at + ': tapping the page did not close it');
-      await page.$eval('#card-bolt', el => el.click());
+      await tapLive(page, '#card-bolt');
       await page.waitForTimeout(1200);
       await page.goBack();
       await page.waitForTimeout(900);
@@ -2631,10 +2639,10 @@ console.log = (...args) => {
         status: 200, contentType: 'application/json; charset=utf-8', body: JSON.stringify(hours) }));
       await page.goto(BASE + (url || '/'), { waitUntil: 'networkidle' });
       await page.waitForTimeout(SETTLE_MS);
-      await page.$eval('#card-fc .card-head', el => el.click());
+      await tapLive(page, '#card-fc .card-head');
       await page.waitForTimeout(1500);
     };
-    const tap = (page, iso) => page.$eval('#outlook .fc-day[data-day="' + iso + '"]', el => el.click());
+    const tap = (page, iso) => tapLive(page, '#outlook .fc-day[data-day="' + iso + '"]');
     const seen = (page) => page.evaluate(() => {
       const host = document.getElementById('outlook');
       const plot = host.querySelector('.hourplot');
@@ -2687,7 +2695,7 @@ console.log = (...args) => {
         if (!v.outlook || v.plot) bad.push(at + ': tapping the open day again did not return to the ten days');
         // Closing the outlook from a day leaves no entry behind.
         await tap(page, days[3]); await page.waitForTimeout(600);
-        await page.$eval('#outlook .card-head', el => el.click());
+        await tapLive(page, '#outlook .card-head');
         await page.waitForTimeout(1500);
         v = await seen(page);
         if (v.outlook || (v.state && v.state.outlook)) bad.push(at + ': closing from a day left ' + JSON.stringify(v.state));
@@ -2743,7 +2751,7 @@ console.log = (...args) => {
     const bad = [];
     const isOpen = () => page.evaluate(() => document.body.classList.contains('show-outlook'));
     const open = async () => {
-      await page.$eval('#card-fc .card-head', el => el.click());
+      await tapLive(page, '#card-fc .card-head');
       await page.waitForTimeout(800);
       return isOpen();
     };
@@ -2765,7 +2773,7 @@ console.log = (...args) => {
       if (!await onDashboard()) bad.push('Back left the dashboard');
 
       await open();
-      await page.$eval('#outlook .card-body', el => el.click());
+      await tapLive(page, '#outlook .card-body');
       await page.waitForTimeout(800);
       if (await isOpen()) bad.push('a tap on the body did not close it in TV mode');
 
@@ -2784,7 +2792,7 @@ console.log = (...args) => {
       if (await isOpen()) bad.push('the idle return did not bring the cards back');
 
       // The way in, the same way round: the whole Forecast card on the TV.
-      await page.$eval('#card-fc .card-body', el => el.click());
+      await tapLive(page, '#card-fc .card-body');
       await page.waitForTimeout(800);
       if (!await isOpen()) bad.push('a tap on the Forecast card body did not open it in TV mode');
       await page.goBack();
@@ -2801,10 +2809,10 @@ console.log = (...args) => {
       if (!await isOpen()) bad.push('Enter on the Forecast flip button did not open the outlook');
       await page.goBack(); await page.waitForTimeout(800);
       if (await isOpen()) bad.push('Back after a keyboard open did not close it');
-      await page.$eval('#card-fc .card-body', el => el.click());
+      await tapLive(page, '#card-fc .card-body');
       await page.waitForTimeout(800);
       if (!await isOpen()) bad.push('a tap on the Forecast card body did not open it outside TV mode');
-      await page.$eval('#outlook .card-body', el => el.click());
+      await tapLive(page, '#outlook .card-body');
       await page.waitForTimeout(800);
       if (await isOpen()) bad.push('a tap on the body did not close it outside TV mode');
       if (!await onDashboard()) bad.push('closing outside TV mode left the dashboard');
@@ -2838,7 +2846,7 @@ console.log = (...args) => {
 
       // The Internet card opens its page from a tap anywhere, and the page
       // closes from a tap anywhere on itself, like the outlook.
-      await page.$eval('#card-internet .card-body', el => el.click());
+      await tapLive(page, '#card-internet .card-body');
       await page.waitForTimeout(1200);
       if (!await netOpen()) bad.push('a tap on the Internet card did not open its page');
       await page.$eval('#netpage .card-body', el => el.click());

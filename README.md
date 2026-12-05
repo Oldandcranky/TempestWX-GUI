@@ -372,6 +372,13 @@ checked against the Host.
 ## Changelog
 
 ### v3.5.0
+- **A long outlook caption shrinks a little before it is cut.** In Inter, the
+  font the page asks for first, a winter line ("Hard freeze Tue · Snow 8.4 in ·
+  Warmest … · Words: NWS LOT …") ran 4% past a full 1920 screen and lost its
+  end. The caption hides its own overflow, so `fitCards()` never saw it. It
+  now scales down by up to 15% to stay on one line, and past that the ellipsis
+  still cuts it on a narrow screen. The test had only ever measured it in
+  DejaVu Sans, which it skips, until the cloud image gained Inter.
 - **Taps in the geometry suite can no longer miss a rebuilt card.**
   `page.$eval` finds an element in one round trip and runs on it in a second,
   and the grid and the outlook are rebuilt every two seconds. A card replaced

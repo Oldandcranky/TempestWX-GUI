@@ -373,15 +373,16 @@ checked against the Host.
 
 ### v3.5.0
 - **An iPhone Duo layout.** `?duo`, or the Appearance toggle, turns the page
-  into a phone app for Apple's foldable: the cover screen (folded) gets a
-  scrolling stack of compact cards, and the inner screen (unfolded) the whole
-  dashboard two across. Safari on the Duo cannot tell a page which of its two
-  screens it is on — the Viewport Segments and Device Posture APIs are off by
-  default — so the split is by width alone, at 540px, well clear of either
-  screen's real width. The look follows Apple's: SF type, rounded raised
-  cards, room around them, a frosted footer, and the system's light or dark
-  until the Theme control is touched. It is scoped under the same 720px bound
-  as the existing phone layout, so the wall display and the desktop are
+  into a phone app for Apple's foldable, and is remembered on that device
+  from then on. The cover screen (folded) keeps the phone layout's one card
+  per screen, led by the Forecast; the inner screen (unfolded) gets the whole
+  dashboard two across, scrolling freely. Safari on the Duo cannot tell a
+  page which of its two screens it is on — the Viewport Segments and Device
+  Posture APIs are off by default — so the split is by width alone, at
+  540px, well clear of either screen's real width. The look follows Apple's:
+  SF type, rounded raised cards, a frosted footer, and the system's light or
+  dark until the Theme control is touched. It is scoped under the same 720px
+  bound as the existing phone layout, so the wall display and the desktop are
   untouched whether or not `?duo` is on. No new container config.
 - **Tap a day on the outlook for its hours.** Its plot gives way to that day's
   temperature and feels-like hour by hour, the chance of rain as bars, nights

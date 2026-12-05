@@ -5667,9 +5667,16 @@ function renderOutlook(){
     if (wet && wet.pop > 0) bits.push("Wettest " + wet.pop + "% " + name(wet));
   }
   if (periods.length) bits.push("Words: NWS " + (nws.office || "") + (nws.updated ? " · " + clock(nws.updated) : ""));
-  b.appendChild(caption(bits.join(" · ") || (fc.source || "")));
+  const line = b.appendChild(caption(bits.join(" · ") || (fc.source || "")));
   host.replaceChildren(c);
   fitCards();                // render() skips its own pass while this is up
+  // A long line shrinks a little before it is cut: a winter line in Inter
+  // ran 4% past a full 1920 screen. fitCards() cannot see it, since the
+  // caption hides its own overflow. Past 15% the ellipsis does the rest, as
+  // it always has on a narrow screen.
+  const over = line.scrollWidth / line.clientWidth;
+  if (over > 1) line.style.fontSize = "calc(var(--fs-label) * " +
+    Math.max(0.85, Math.floor(1000 / over) / 1000) + ")";
 }
 
 /* Highs and lows across the ten days, the band between them filled, with

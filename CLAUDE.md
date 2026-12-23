@@ -148,6 +148,11 @@ record judged not real is marked in `History.struck`, never deleted.
 `deploy.sh` still never touches `data/`. The NAS volume was 98% full on
 2026-09-21 (383 GB free), which is the realistic way saves start failing.
 
+A day already on record is still corrected by the sweep: `merge_temp` widens
+its high and low, `merge_rain` raises a finished day's rain (never today's,
+which is still being added to). Do not go back to skipping days that have a
+figure; a day seen for its last ten minutes has one.
+
 **If the sweep learns to keep a new field, raise `Backfill.SWEEP_KEEPS`.**
 That is what makes an already-swept archive get walked again; without it the
 new field only ever starts from the day it was deployed.

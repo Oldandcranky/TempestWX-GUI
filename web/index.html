@@ -1061,9 +1061,24 @@ body:not(.tv) #card-records:hover .flipbtn{color:var(--accent)}
 #almanac .months .sub{font-size:min(var(--fs-label),1.35cqw)}
 #almanac .months .fc-day.now{border-color:var(--accent);background:
   color-mix(in srgb,var(--accent) 7%,var(--inset))}
+/* The ways out at the foot: the year in review, and the spreadsheet. The first
+   is there on the television too, where it needs to be a target a remote's
+   pointer can hit. */
+#almanac .ways{flex:0 0 auto;display:flex;flex-wrap:wrap;justify-content:center;gap:.4em .8em}
+#almanac .yearbtn{font-family:inherit;background:none;cursor:pointer}
+body.tv #almanac .yearbtn{display:block;padding:.5em 1.6em}
+/* The year in review has half as much to say, so it says it larger. */
+#almanac .card.review{
+  --fs-value:calc(clamp(1rem,min(8.4cqh,5.2cqw),5rem)*var(--fit));
+  --fs-value-sm:calc(clamp(.85rem,min(5cqh,3.2cqw),3rem)*var(--fit));
+  --fs-label:calc(clamp(.62rem,min(2.5cqh,1.7cqw),1.5rem)*var(--fit));
+}
 @media (max-width:720px){
   /* The same trade the outlook makes on a phone: readable and scrolling,
      rather than everything squeezed onto one screen. */
+  #almanac .card.review{
+    --fs-value:calc(2.1rem*var(--fit));--fs-value-sm:calc(1.5rem*var(--fit));
+    --fs-label:calc(.76rem*var(--fit))}
   #almanac{flex:none;overflow:auto;-webkit-overflow-scrolling:touch}
   body.show-almanac #almanac{display:block}
   #almanac .card{container-type:inline-size;min-height:100%;overflow:visible;
@@ -6055,8 +6070,9 @@ const ALMANAC_MS = 5 * 60 * 1000;
 function almanacMarks(){
   const f = prefs.temp === "°F";
   const c = (v) => f ? (v - 32) * 5 / 9 : v;
-  const warm = f ? 80 : 25, hot = f ? 90 : 30;
-  return {warm_c: c(warm), hot_c: c(hot),
+  const warm = f ? 80 : 25, hot = f ? 90 : 30, cold = f ? 20 : -5;
+  return {warm_c: c(warm), hot_c: c(hot), cold_c: c(cold),
+          cold: fg(temp(c(cold)), 0) + "°",
           warm: fg(temp(c(warm)), 0) + "°", hot: fg(temp(c(hot)), 0) + "°"};
 }
 
@@ -6069,7 +6085,8 @@ async function loadAlmanac(force){
   almanacBusy = true;
   try {
     const r = await fetch("api/almanac?warm=" + m.warm_c.toFixed(2) +
-                          "&hot=" + m.hot_c.toFixed(2), {cache: "no-store"});
+                          "&hot=" + m.hot_c.toFixed(2) +
+                          "&cold=" + m.cold_c.toFixed(2), {cache: "no-store"});
     almanac = await r.json();
     almanacAt = Date.now();
     almanacKey = key;
@@ -6099,6 +6116,7 @@ function renderAlmanac(){
   const a = almanac || {};
   almanacDrawn = Date.now();
   almanacBlind = !last;
+  if (almanacYear && a.available && a.review) return renderYear(host, s, a.review);
   const {card:c, body:b} = card("almanac", "Almanac", "sunrise", "amber", s.health || "waiting");
   headAction(c, "Back to the cards", () => toggleAlmanac(false));
   if (!a.available) {
@@ -6220,9 +6238,84 @@ function renderAlmanac(){
   if (a.backfill === "ok") bits.push("filled in from WeatherFlow");
   if (s.rain_monthly_in) bits.push("% is rain against normal");
   b.appendChild(caption(bits.join(" · "), "faint"));
-  b.appendChild(csvLink("Download the daily record (CSV)"));
+  const ways = el("div", "ways");
+  if (a.review) {
+    const go = el("button", "linkbtn yearbtn", esc(a.review.year + " in review"));
+    go.type = "button";
+    go.addEventListener("click", (e) => { e.stopPropagation(); openYear(); });
+    ways.appendChild(go);
+  }
+  ways.appendChild(csvLink("Download the daily record (CSV)"));
+  b.appendChild(ways);
   host.replaceChildren(c);
   fitCards();                // render() skips its own pass while this is up
+}
+
+/* The year in review: one calendar year summed up, a step further in from the
+   almanac. The almanac asks where today stands; this asks what the year was.
+   The server picks the year — this one, or in January the one just gone. */
+let almanacYear = false;
+
+function renderYear(host, s, y){
+  const {card:c, body:b} = card("year", y.year + " in review", "sunrise", "amber", s.health || "waiting");
+  c.classList.add("review");
+  headAction(c, "Back to the almanac", () => toggleAlmanac(false));
+  const m = almanacMarks();
+  // Dates in the year on the title do not need it said again.
+  const day = (iso) => isoDate(iso).toLocaleDateString([], {month:"short", day:"numeric"});
+  const best = (k, x, v, u, tone, small) => ({k, small, tone:x ? tone : "",
+    v:x ? v(x.v) : DASH, u:x ? u : "", sub:x ? day(x.date) : ""});
+  const run = (k, x, tone) => ({k, small:true, tone:x ? tone : "",
+    v:String(x ? x.days : 0), u:x && x.days === 1 ? "day" : "days",
+    sub:!x ? "" : x.days === 1 ? day(x.from) : day(x.from) + " – " + day(x.to)});
+  const count = (n) => Math.round(n).toLocaleString();
+
+  b.appendChild(cells([
+    best("Hottest", y.hi, (v) => fg(temp(v)), prefs.temp, "red"),
+    best("Coldest", y.lo, (v) => fg(temp(v)), prefs.temp, "cold"),
+    best("Strongest gust", y.gust, (v) => fg(wind(v)), prefs.wind, "green"),
+    best("Highest UV", y.uv, (v) => fx(v, 1), "", "yellow"),
+  ]));
+  b.appendChild(yearPlot(y.plot || [], s.temp_normal_c, y.to));
+  b.appendChild(cells([
+    run("Longest dry streak", y.dry, "accent"),
+    run("Longest wet streak", y.wet, "cold"),
+    {k:m.hot + " or hotter", v:String(y.hot_days), u:y.hot_days === 1 ? "day" : "days",
+     small:true, tone:y.hot_days ? "red" : ""},
+    {k:m.cold + " or colder", v:String(y.cold_days), u:y.cold_days === 1 ? "day" : "days",
+     small:true, tone:y.cold_days ? "cold" : ""},
+  ]));
+  const norm = s.rain_monthly_in
+    ? normalBetween(s.rain_monthly_in, isoDate(y.from), isoDate(y.to)) * 25.4 : 0;
+  b.appendChild(cells([
+    {k:"Rain", v:fx(rain(y.rain_total), rainDp()), u:prefs.rain, small:true, tone:"cold",
+     sub:norm ? Math.round(y.rain_total / norm * 100) + "% of normal" : daysWord(y.wet_days) + " with rain"},
+    best("Wettest day", y.rain, (v) => fx(rain(v), rainDp()), prefs.rain, "cold", true),
+    {k:"Lightning strikes", v:count(y.strikes_total), small:true, tone:y.strikes ? "yellow" : "",
+     sub:y.strikes ? "most on " + day(y.strikes.date) : ""},
+    best("Sunniest day", y.sun, (v) => fx(v / 1000, 1), "kWh/m²", "accent", true),
+  ]));
+  b.appendChild(caption(daysWord(y.days) + " on record · " + day(y.from) + " – " + day(y.to) +
+                        (y.finished ? "" : " · so far"), "faint"));
+  host.replaceChildren(c);
+  fitCards();
+}
+
+function showYear(on){
+  almanacYear = on;
+  renderAlmanac();
+  document.getElementById("almanac").scrollTop = 0;
+  window.scrollTo(0, 0);
+}
+
+/* A history entry of its own, so the remote's Back steps out to the almanac
+   and Back again to the cards. Closing is always toggleAlmanac(false), which
+   goes back one entry and so does the same thing. */
+function openYear(){
+  if (almanacYear) return;
+  history.pushState({almanac: true, year: true}, "");
+  outlookSince = Date.now();
+  pageTurn(() => showYear(true));
 }
 
 /* The daily record as a spreadsheet, in the units this reader uses. A degree
@@ -6380,6 +6473,7 @@ function toggleAlmanac(force, fromHistory){
     }
     if (on && !ours) history.pushState({almanac: true}, "");
   }
+  almanacYear = on && !!(history.state && history.state.year);
   if (on) outlookSince = Date.now();
   const swap = () => {
     document.body.classList.toggle("show-almanac", on);
@@ -6804,6 +6898,9 @@ const TESTALL_STEPS = [
   // pushed its own entry in that moment would be closed by the other's Back.
   {label: "Almanac",
    enter: () => toggleAlmanac(true, true), leave: () => toggleAlmanac(false, true)},
+  {label: "Almanac — the year in review",
+   enter: () => { toggleAlmanac(true, true); showYear(true); },
+   leave: () => toggleAlmanac(false, true)},
   {label: "Ten-day outlook",
    enter: () => toggleOutlook(true), leave: () => toggleOutlook(false)},
 ];
@@ -7372,6 +7469,8 @@ window.addEventListener("popstate", () => {
   const alm = !!(history.state && history.state.almanac);
   if (alm !== document.body.classList.contains("show-almanac"))
     toggleAlmanac(alm, true);
+  else if (alm && almanacYear !== !!history.state.year)
+    pageTurn(() => showYear(!!(history.state && history.state.year)));
   const outlook = !!(history.state && history.state.outlook);
   if (outlook !== document.body.classList.contains("show-outlook"))
     toggleOutlook(outlook, true);
@@ -7410,7 +7509,9 @@ document.getElementById("grid").addEventListener("click", (e) => {
 });
 
 /* The Records card and the almanac are the same pair: the card is the way
-   in, and the whole page is the way back, since nothing on it is clickable. */
+   in, and the whole page is the way back, but for the buttons at its foot,
+   which stop their own clicks. From the year in review it is the way back to
+   the almanac. */
 document.getElementById("grid").addEventListener("click", (e) => {
   if (!e.target.closest("#card-records")) return;
   toggleAlmanac(true);

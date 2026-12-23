@@ -84,7 +84,11 @@ Four more pages, each behind an icon in the footer:
   year, the year drawn as a band of daily highs and lows over the normal
   range with the rain standing on the floor, the dry streak, the warmest day
   since, first and last frost, the station's records for gust, rain, pressure,
-  lightning, sun and temperature swing, and a column for each month.
+  lightning, sun and temperature swing, and a column for each month. The
+  button at its foot opens the **year in review**: the year's hottest,
+  coldest, windiest and highest UV, its longest dry and wet streaks, the days
+  at 90° or 20°, and its rain, lightning and sun. In January it shows the
+  year just finished. Back, or a tap, returns to the almanac.
 - **Settings** (`s`) — four tabs: the card layout; this browser's units,
   theme and TV layout; every data source with whether it is working and its
   key; and the daily record, how the server was started, and the version.
@@ -276,7 +280,7 @@ Google's Workspace status dashboard, polled every two minutes.
 | `/api/record` | The all-time records, what has been struck from them, and whether the record is being saved |
 | `/api/check` | `POST {"source": …}` with the settings header: fetch one source now and report what happened |
 | `/api/log` | The last few hundred log lines and the syslog status; `POST` a page error report, or `{"test": true}` for a test line |
-| `/api/almanac` | Streaks, season marks, records, a row per month and a year of daily rows. `?warm=&hot=&frost=` set the thresholds, in °C |
+| `/api/almanac` | Streaks, season marks, records, a row per month, a year of daily rows and the year in review. `?warm=&hot=&frost=&cold=` set the thresholds, in °C |
 | `/api/config` | The card layout, whether each key is set (never the key), and what the server was started with |
 | `/healthz` | `{"ok": true, "health": "live", "saving": true}` — `saving` is false when history cannot be written |
 
@@ -372,6 +376,20 @@ checked against the Host.
 ## Changelog
 
 ### v3.5.0
+- **The year in review**, behind a button at the foot of the almanac: the
+  year's extremes with their dates, its longest dry and wet streaks, how many
+  days reached 90° or fell to 20° (30° and −5° in Celsius), and its rain,
+  lightning and sun. The almanac says where today stands; nothing said what
+  the year had been, and the longest streak was not kept anywhere to see. In
+  January it is the year just finished.
+- **A day we only half saw is corrected.** The backfill skipped any day that
+  already had a high and low, so September 6th, which the server was up for
+  only the last minutes of, kept a high of 62° and a low of 62° although the
+  day averaged 71°. Highs and lows are now widened to WeatherFlow's and a
+  finished day's rain raised to its total, and the whole archive is walked
+  once more to put right the days already wrong. Those figures are screened
+  for glitches first, and the reading at a midnight two requests share is
+  counted once.
 - **More on the iPhone Duo's inner screen.** Unfolded, three cards carry
   more than they do anywhere else: Temperature shows its 24-hour trace, Air
   quality adds a second row (nitrogen dioxide, sulphur dioxide, carbon

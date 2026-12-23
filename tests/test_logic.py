@@ -2411,6 +2411,122 @@ class MergingTheBackfill(unittest.TestCase):
         self.assertEqual(day["mins"], 5.0)
 
 
+class CorrectingAHalfSeenDay(unittest.TestCase):
+    """2026-09-06 kept a high of 62.1 and a low of 61.9 for months: we were up
+    for its last minutes, and the sweep skipped any day with a figure."""
+
+    def setUp(self):
+        self.h = blank_history()
+
+    def test_a_high_and_low_are_widened_never_narrowed(self):
+        self.h.temp_days["2026-09-06"] = {"lo": 16.63, "hi": 16.7}
+        self.assertTrue(self.h.merge_temp("2026-09-06", 14.0, 28.1))
+        self.assertEqual(self.h.temp_days["2026-09-06"], {"lo": 14.0, "hi": 28.1})
+        self.assertFalse(self.h.merge_temp("2026-09-06", 15.0, 27.0))
+        self.assertEqual(self.h.temp_days["2026-09-06"], {"lo": 14.0, "hi": 28.1})
+
+    def test_rain_is_raised_to_the_fuller_total_and_not_nudged(self):
+        self.h.rain_days["2026-09-06"] = 2.0
+        self.assertFalse(self.h.merge_rain("2026-09-06", 2.1))
+        self.assertFalse(self.h.merge_rain("2026-09-06", 1.0))
+        self.assertTrue(self.h.merge_rain("2026-09-06", 9.0))
+        self.assertFalse(self.h.merge_rain("2026-09-06", 9.0))
+        self.assertEqual(self.h.rain_days["2026-09-06"], 9.0)
+
+    def sweep(self, day, rows):
+        """One sweep whose every window answers with the same `rows`."""
+        class Stop:
+            is_set = staticmethod(lambda: False)
+            wait = staticmethod(lambda s: None)
+        class State:
+            serial, lock = "", threading.RLock()
+        b = server.Backfill("t", self.h, State(), Stop())
+        b._get = lambda url, params: {"obs": [list(r) for r in rows]}
+        b.sweep_daily(1, days=12)
+
+    @staticmethod
+    def row(ts, temp, mm=0.0):
+        return [ts, 0.5, 2.0, 3.0, 200, 3, 995.5, temp, 60, 50000,
+                2.0, 300, mm, 0, 5, 2, 2.6, 5]
+
+    def test_the_sweep_corrects_it_once_and_ignores_a_glitch(self):
+        day = datetime.date.today() - datetime.timedelta(days=3)
+        iso = day.isoformat()
+        noon = time.mktime(day.timetuple()) + 12 * 3600
+        self.h.temp_days[iso] = {"lo": 16.63, "hi": 16.7}
+        self.h.rain_days[iso] = 0.5
+        rows = [self.row(noon, 28.0, 2.0), self.row(noon + 60, 14.0, 2.0),
+                self.row(noon + 120, 300.0, 900.0)]
+        self.sweep(day, rows)
+        self.assertEqual(self.h.temp_days[iso], {"lo": 14.0, "hi": 28.0})
+        # The same rows came back in every window, as a shared midnight does.
+        self.assertEqual(self.h.rain_days[iso], 4.0)
+        self.assertEqual(self.h.days[iso]["strikes"], 6.0)
+
+    def test_the_sweep_leaves_todays_rain_to_the_live_feed(self):
+        today = datetime.date.today()
+        self.h.rain_days[today.isoformat()] = 1.0
+        self.sweep(today, [self.row(time.mktime(today.timetuple()) + 60, 5.0, 9.0)])
+        self.assertEqual(self.h.rain_days[today.isoformat()], 1.0)
+
+
+class YearInReview(unittest.TestCase):
+    TODAY = datetime.date(2026, 12, 23)
+
+    def setUp(self):
+        self.h = blank_history()
+
+    def day(self, iso, lo=5.0, hi=15.0, rain=0.0, **summary):
+        self.h.temp_days[iso] = {"lo": lo, "hi": hi}
+        if rain:
+            self.h.rain_days[iso] = rain
+        if summary:
+            self.h.days[iso] = dict(summary)
+
+    def test_only_this_year_counts(self):
+        self.day("2025-07-01", hi=40.0)
+        self.day("2026-07-14", hi=36.3, uv=9.3)
+        self.day("2026-12-16", lo=-11.4)
+        y = self.h.year_review(self.TODAY)
+        self.assertEqual((y["year"], y["days"], y["finished"]), (2026, 2, False))
+        self.assertEqual(y["hi"], {"v": 36.3, "date": "2026-07-14"})
+        self.assertEqual(y["lo"], {"v": -11.4, "date": "2026-12-16"})
+        self.assertEqual(y["uv"]["v"], 9.3)
+        self.assertEqual((y["hot_days"], y["cold_days"]), (1, 1))
+
+    def test_january_looks_back_at_the_year_just_gone(self):
+        self.day("2026-07-14", hi=36.3)
+        self.day("2027-01-02", hi=1.0)
+        y = self.h.year_review(datetime.date(2027, 1, 31))
+        self.assertEqual((y["year"], y["finished"], y["to"]), (2026, True, "2026-07-14"))
+        self.assertEqual(self.h.year_review(datetime.date(2027, 2, 1))["year"], 2027)
+
+    def test_a_station_installed_in_january_has_its_own_year(self):
+        self.day("2027-01-02")
+        self.assertEqual(self.h.year_review(datetime.date(2027, 1, 3))["year"], 2027)
+
+    def test_the_longest_runs(self):
+        for d in (1, 2, 3):
+            self.day("2026-08-%02d" % d)
+        self.day("2026-08-04", rain=3.0)
+        self.day("2026-08-05", rain=3.0)
+        for d in (6, 7, 9, 10):                      # the 8th is not known
+            self.day("2026-08-%02d" % d)
+        y = self.h.year_review(self.TODAY)
+        self.assertEqual(y["dry"], {"days": 3, "from": "2026-08-01", "to": "2026-08-03"})
+        self.assertEqual(y["wet"], {"days": 2, "from": "2026-08-04", "to": "2026-08-05"})
+        self.assertEqual((y["rain_total"], y["wet_days"]), (6.0, 2))
+
+    def test_a_struck_reading_is_not_the_years_record(self):
+        self.day("2026-07-14", hi=36.3)
+        self.day("2026-07-15", hi=55.0)
+        self.h.strike("2026-07-15", "hi")
+        self.assertEqual(self.h.year_review(self.TODAY)["hi"]["v"], 36.3)
+
+    def test_nothing_recorded(self):
+        self.assertIsNone(self.h.year_review(self.TODAY))
+
+
 class Almanac(unittest.TestCase):
     """Where today stands in the record. All of it is date arithmetic, which
     is exactly the kind that is wrong by one."""

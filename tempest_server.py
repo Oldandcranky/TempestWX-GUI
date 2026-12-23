@@ -2275,8 +2275,9 @@ class Backfill(threading.Thread):
         return len(merged)
 
     # What the sweep keeps of each day. Raise it when the sweep learns to
-    # keep something new, and the archive is walked again to collect it.
-    SWEEP_KEEPS = 2
+    # keep something new, and the archive is walked again to collect it. 3: the
+    # days it already had a high, a low or some rain for are corrected too.
+    SWEEP_KEEPS = 3
 
     @staticmethod
     def bucket_minutes(rows):
@@ -2354,6 +2355,7 @@ class Backfill(threading.Thread):
         totals = {}
         temps = {}
         summaries = {}
+        seen = set()             # neighbouring windows share their midnight
         requests = 0
         empty_runs = 0
         cut_short = False
@@ -2386,20 +2388,25 @@ class Backfill(threading.Thread):
                 if not isinstance(obs, list) or len(obs) < 13:
                     continue
                 try:
-                    day = datetime.fromtimestamp(float(obs[0])).date().isoformat()
+                    ts = float(obs[0])
+                    day = datetime.fromtimestamp(ts).date().isoformat()
                 except (TypeError, ValueError, OSError):
                     continue
+                if ts in seen:
+                    continue
+                seen.add(ts)
                 self.fold_obs(summaries.setdefault(day, {}), obs, step)
+                # Screened as the live feed is: these now correct days that
+                # already have a figure, so a glitch here would be a record.
                 if obs[12]:
                     try:
-                        totals[day] = totals.get(day, 0.0) + float(obs[12])
+                        mm = float(obs[12])
+                        if core.plausible("rain_mm", mm / step):
+                            totals[day] = totals.get(day, 0.0) + mm
                     except (TypeError, ValueError):
                         pass
-                if len(obs) > 7 and obs[7] is not None:
-                    try:
-                        t = float(obs[7])
-                    except (TypeError, ValueError):
-                        continue
+                if obs[7] is not None and core.plausible("temp_c", obs[7]):
+                    t = float(obs[7])
                     cur = temps.get(day)
                     if cur is None:
                         temps[day] = {"lo": t, "hi": t}
@@ -2420,18 +2427,14 @@ class Backfill(threading.Thread):
 
         added = warm = 0
         today_iso = today.isoformat()
-        for day, mm in totals.items():
-            # never overwrite today, which we are still measuring live
-            if day == today_iso or day in self.history.rain_days:
-                continue
-            self.history.rain_days[day] = round(mm, 3)
-            added += 1
-        for day, mm in temps.items():
-            if day == today_iso or day in self.history.temp_days:
-                continue
-            self.history.temp_days[day] = {"lo": round(mm["lo"], 2),
-                                           "hi": round(mm["hi"], 2)}
-            warm += 1
+        with self.state.lock:
+            for day, mm in totals.items():
+                # never today's, which we are still adding up live
+                if day != today_iso and self.history.merge_rain(day, mm):
+                    added += 1
+            for day, mm in temps.items():
+                if self.history.merge_temp(day, mm["lo"], mm["hi"]):
+                    warm += 1
         # Today is merged too. Its extremes are a union, so the live record
         # loses nothing, and a day the server was restarted halfway through
         # gets back the gust it was not running to see.
@@ -3563,7 +3566,7 @@ class Handler(BaseHTTPRequestHandler):
 
     @staticmethod
     def _thresholds(query):
-        """?warm=&hot=&frost= in °C, for the almanac's "last warm day" and its
+        """?warm=&hot=&frost=&cold= in °C, for the almanac's "last warm day" and its
         kin. The page sends them because the round number depends on the unit
         its reader thinks in — 80 °F is not a round number in Celsius — and
         that choice lives in the browser. Anything unreadable or absurd falls
@@ -3571,7 +3574,7 @@ class Handler(BaseHTTPRequestHandler):
         got = urllib.parse.parse_qs(query or "")
         out = {}
         for name, key in (("warm", "warm_c"), ("hot", "hot_c"),
-                          ("frost", "frost_c")):
+                          ("frost", "frost_c"), ("cold", "cold_c")):
             try:
                 value = float(got.get(name, [""])[0])
             except (TypeError, ValueError):

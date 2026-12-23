@@ -1786,6 +1786,20 @@ console.log = (...args) => {
       thresholds: {warm_c: 26.67, hot_c: 32.22, frost_c: 0},
       records: {all: STATE.records.station.all, year: STATE.records.station.year},
     }, full);
+    // The year in review at its widest: every figure as long as it gets.
+    const REVIEW = {
+      year: 2026, from: '2026-01-01', to: '2026-12-28', days: 362, finished: false,
+      hi: {v: 39.6, date: '2026-09-28'}, lo: {v: -28.9, date: '2026-12-28'},
+      gust: {v: 48.7, date: '2026-09-28'}, uv: {v: 11.2, date: '2026-05-28'},
+      rain: {v: 312.4, date: '2026-09-28'}, strikes: {v: 122060, date: '2026-09-28'},
+      sun: {v: 8915, date: '2026-05-28'},
+      dry: {days: 128, from: '2026-05-23', to: '2026-09-28'},
+      wet: {days: 117, from: '2026-05-23', to: '2026-09-17'},
+      hot_days: 112, cold_days: 108, rain_total: 2649.1, wet_days: 167, strikes_total: 1280679,
+      plot: full.plot.map(r => r),
+    };
+    REVIEW.from = REVIEW.plot[0][0]; REVIEW.to = back(0);
+    HOSTILE.review = REVIEW;
     const young = year(3);
     const YOUNG = {
       available: true, backfill: 'off', date: back(0), from: back(2), days: 3,
@@ -1823,7 +1837,7 @@ console.log = (...args) => {
         await tapLive(page, '#card-records .card-body');
         await page.waitForTimeout(2200);
         if (!asked) bad.push(at + ': opening the page fetched nothing');
-        if (!/warm=26\.67/.test(query) || !/hot=32\.22/.test(query))
+        if (!/warm=26\.67/.test(query) || !/hot=32\.22/.test(query) || !/cold=-6\.67/.test(query))
           bad.push(at + ': a Fahrenheit reader asked for "' + query + '"');
         const r = await page.evaluate(() => {
           const host = document.getElementById('almanac');
@@ -1906,6 +1920,37 @@ console.log = (...args) => {
         await page.keyboard.press('a');
         await page.waitForTimeout(1200);
         if (asked > before) bad.push(at + ': reopening fetched it again');
+        // One step further in, and Back is one step out.
+        if (payload.review) {
+          await page.evaluate(() => document.querySelector('#almanac .yearbtn').click());
+          await page.waitForTimeout(1200);
+          const y = await page.evaluate(() => {
+            const card = document.querySelector('#almanac .card'), body = card.querySelector('.card-body');
+            const plot = card.querySelector('.yearplot');
+            return {id: card.id, down: body.scrollHeight - body.clientHeight,
+                    sideways: body.scrollWidth - body.clientWidth,
+                    fit: parseFloat(getComputedStyle(card).getPropertyValue('--fit')) || 1,
+                    share: plot ? plot.clientHeight / card.clientHeight : 0,
+                    cells: card.querySelectorAll('.cell').length, text: card.textContent,
+                    clipped: [...card.querySelectorAll('.k,.v,.sub,.caption,.ax,.tag')]
+                      .filter(n => n.scrollWidth > n.clientWidth + 1 && n.clientWidth > 0)
+                      .map(n => n.textContent.trim().slice(0, 28))};
+          });
+          const on = at + ', year in review';
+          if (y.id !== 'card-year') bad.push(on + ': the button did not open it');
+          if (y.cells !== 12) bad.push(on + ': ' + y.cells + ' cells, expected 12');
+          if (y.sideways > 1) bad.push(on + ': overflows sideways by ' + y.sideways + 'px');
+          if (w > 720 && y.down > 1) bad.push(on + ': overflows down by ' + y.down + 'px');
+          if (w > 720 && y.share < 0.25) bad.push(on + ': the plot gets ' + Math.round(y.share * 100) + '%');
+          if (y.fit < 0.6) bad.push(on + ': type shrunk to ' + y.fit.toFixed(2));
+          if (y.clipped.length) bad.push(on + ': cut off: ' + y.clipped.join(' | '));
+          for (const want of ['2026 in review', 'Longest dry streak', '128', '20° or colder', '% of normal'])
+            if (!y.text.includes(want)) bad.push(on + ': does not say "' + want + '"');
+          await page.goBack();
+          await page.waitForTimeout(900);
+          if (await page.evaluate(() => (document.querySelector('.show-almanac #almanac .card') || {}).id) !== 'card-almanac')
+            bad.push(on + ': Back did not return to the almanac');
+        }
         await page.goBack();
         await page.waitForTimeout(900);
         if (await page.evaluate(() => document.body.classList.contains('show-almanac')))

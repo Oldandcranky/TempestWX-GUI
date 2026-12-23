@@ -1322,6 +1322,33 @@ class History:
         self._trim(self.days)
         return rec != before
 
+    def merge_temp(self, day_iso, lo, hi):
+        """Widen a day's high and low with the backfill's. Both are the
+        station's own thermometer, so the day's high is the higher of the two:
+        a day we were only up for the last minutes of used to keep that
+        evening's 62° as its high for good, because it already had one."""
+        have = self.temp_days.get(day_iso)
+        new = {"lo": round(float(lo), 2), "hi": round(float(hi), 2)}
+        if have:
+            new = {"lo": min(have["lo"], new["lo"]),
+                   "hi": max(have["hi"], new["hi"])}
+        if new == have:
+            return False
+        self.temp_days[day_iso] = new
+        return True
+
+    def merge_rain(self, day_iso, mm):
+        """Raise a finished day's rain to the backfill's total. A gap in what
+        we heard can only lose rain, so the larger total is the one that saw
+        more of it; a difference too small to be weather is left alone. Never
+        for today, which the live feed is still adding to."""
+        have = self.rain_days.get(day_iso)
+        mm = round(float(mm), 3)
+        if mm <= 0 or (have is not None and mm <= have + self.WET_MM):
+            return False
+        self.rain_days[day_iso] = mm
+        return True
+
     def is_struck(self, day_iso, field):
         return field in self.struck.get(day_iso, ())
 
@@ -1472,6 +1499,73 @@ class History:
             }
         return out
 
+    def year_review(self, today=None, hot_c=32.22, cold_c=-6.67):
+        """One calendar year of the record, summed up: its extremes, its
+        longest dry and wet runs, and how many days were hot or cold.
+
+        The year is this one, except in January, when it is the one that has
+        just finished: that is when anybody wants to look back at it, and three
+        days of a new year are not a review. None when nothing was recorded.
+        """
+        today = today or date.today()
+        year = today.year - 1 if today.month == 1 else today.year
+        rows = self.day_rows(since="%d-01-01" % year,
+                             until=min(today.isoformat(), "%d-12-31" % year))
+        if not rows and today.month == 1:
+            year = today.year                   # installed this January
+            rows = self.day_rows(since="%d-01-01" % year,
+                                 until=today.isoformat())
+        if not rows:
+            return None
+
+        def best(key, pick, floor=None):
+            have = [r for r in rows if r.get(key) is not None
+                    and (floor is None or r[key] > floor)]
+            if not have:
+                return None
+            r = pick(have, key=lambda row: row[key])
+            return {"v": r[key], "date": r["date"]}
+
+        # The first of the longest, so a tie does not move the dates. A day
+        # with no entry breaks a run, as it does the almanac's streaks.
+        def longest(test):
+            top, run, prev = None, None, None
+            for r in rows:
+                day = date.fromisoformat(r["date"])
+                if not test(r):
+                    run = None
+                elif run and prev and (day - prev).days == 1:
+                    run = {"days": run["days"] + 1, "from": run["from"],
+                           "to": r["date"]}
+                else:
+                    run = {"days": 1, "from": r["date"], "to": r["date"]}
+                if run and (top is None or run["days"] > top["days"]):
+                    top = run
+                prev = day
+            return top
+
+        wet = lambda r: r.get("rain", 0.0) >= self.WET_MM
+        return {
+            "year": year, "from": rows[0]["date"], "to": rows[-1]["date"],
+            "days": len(rows), "finished": year < today.year,
+            "hi": best("hi", max), "lo": best("lo", min),
+            "gust": best("gust", max, 0.0), "uv": best("uv", max, 0.0),
+            "rain": best("rain", max, self.WET_MM),
+            "strikes": best("strikes", max, 0.0),
+            "sun": best("sun", max, 0.0),
+            "dry": longest(lambda r: not wet(r)), "wet": longest(wet),
+            "hot_days": sum(1 for r in rows if r.get("hi") is not None
+                            and r["hi"] >= hot_c),
+            "cold_days": sum(1 for r in rows if r.get("lo") is not None
+                             and r["lo"] <= cold_c),
+            "rain_total": round(sum(r.get("rain", 0.0) for r in rows), 2),
+            "wet_days": sum(1 for r in rows if wet(r)),
+            "strikes_total": sum(r.get("strikes", 0.0) for r in rows),
+            "plot": [[r["date"], r.get("lo"), r.get("hi"),
+                      round(r.get("rain", 0.0), 2), r.get("gust")]
+                     for r in rows],
+        }
+
     def station_records_cached(self, ttl=60.0):
         """The same, worked out at most once a minute. Every screen asks for a
         snapshot every two seconds, and a record does not fall that often."""
@@ -1483,7 +1577,7 @@ class History:
         return held[2]
 
     def almanac(self, today=None, warm_c=26.67, hot_c=32.22, frost_c=0.0,
-                plot_days=366):
+                cold_c=-6.67, plot_days=366):
         """Where today stands in the station's own record.
 
         Everything here is arithmetic on the daily tables, given the date, so
@@ -1611,6 +1705,7 @@ class History:
                       round(r.get("rain", 0.0), 2), r.get("gust")]
                      for r in rows if r["date"] >= plot_from],
             "records": self.station_records(today),
+            "review": self.year_review(today, hot_c, cold_c),
         }
 
     # ── reading ───────────────────────────────────────────────────────────

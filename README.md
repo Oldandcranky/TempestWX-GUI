@@ -376,6 +376,10 @@ checked against the Host.
 ## Changelog
 
 ### v3.5.0
+- **A deploy no longer hangs on a dead connection.** `deploy.sh` only timed
+  out while connecting; a link that died afterwards was waited on for ever.
+  It now gives up after about twenty seconds of silence and says so. A slow
+  build is not cut short.
 - **The year in review**, behind a button at the foot of the almanac: the
   year's extremes with their dates, its longest dry and wet streaks, how many
   days reached 90° or fell to 20° (30° and −5° in Celsius), and its rain,

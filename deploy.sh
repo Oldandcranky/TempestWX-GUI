@@ -36,7 +36,13 @@ cd "$(dirname "$0")"
 # thirty-odd connections a run makes; failing with the reason is better.
 # ConnectTimeout: a NAS that drops packets would otherwise hold each of the
 # diagnostic sweep's connections for the whole of the OS's TCP timeout.
-ssh(){ command ssh -o BatchMode=yes -o ConnectTimeout=10 "$@"; }
+# ServerAlive: that covers connecting only. A connection that died afterwards
+# was waited on for ever; on 2026-12-23 three did, one for 26 minutes after
+# the container it was rebuilding had come up. This asks every five seconds and
+# gives up after four go unanswered. A slow build is not cut off: it is the NAS's
+# sshd that answers, however quiet the command it is running.
+ssh(){ command ssh -o BatchMode=yes -o ConnectTimeout=10 \
+  -o ServerAliveInterval=5 -o ServerAliveCountMax=4 "$@"; }
 
 # ───────────────────────────────────────────────────────────────── output ───
 

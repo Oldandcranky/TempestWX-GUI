@@ -376,6 +376,11 @@ checked against the Host.
 ## Changelog
 
 ### v3.5.0
+- **A finished day's rain is WeatherFlow's figure**, up or down. WeatherFlow
+  corrects the gauge afterwards ("Rain Check"), and the hub broadcasts the
+  raw reading, so the two differ on many wet days. The larger used to be
+  kept, which made totals that were neither. Today's rain is still the raw
+  gauge, and settles once the day is over and swept.
 - **A deploy no longer hangs on a dead connection.** `deploy.sh` only timed
   out while connecting; a link that died afterwards was waited on for ever.
   It now gives up after about twenty seconds of silence and says so. A slow
@@ -389,8 +394,7 @@ checked against the Host.
 - **A day we only half saw is corrected.** The backfill skipped any day that
   already had a high and low, so September 6th, which the server was up for
   only the last minutes of, kept a high of 62° and a low of 62° although the
-  day averaged 71°. Highs and lows are now widened to WeatherFlow's and a
-  finished day's rain raised to its total, and the whole archive is walked
+  day averaged 71°. Highs and lows are now widened to WeatherFlow's, and the whole archive is walked
   once more to put right the days already wrong. Those figures are screened
   for glitches first, and the reading at a midnight two requests share is
   counted once.

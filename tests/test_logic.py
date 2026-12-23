@@ -2425,13 +2425,34 @@ class CorrectingAHalfSeenDay(unittest.TestCase):
         self.assertFalse(self.h.merge_temp("2026-09-06", 15.0, 27.0))
         self.assertEqual(self.h.temp_days["2026-09-06"], {"lo": 14.0, "hi": 28.1})
 
-    def test_rain_is_raised_to_the_fuller_total_and_not_nudged(self):
-        self.h.rain_days["2026-09-06"] = 2.0
-        self.assertFalse(self.h.merge_rain("2026-09-06", 2.1))
-        self.assertFalse(self.h.merge_rain("2026-09-06", 1.0))
-        self.assertTrue(self.h.merge_rain("2026-09-06", 9.0))
-        self.assertFalse(self.h.merge_rain("2026-09-06", 9.0))
-        self.assertEqual(self.h.rain_days["2026-09-06"], 9.0)
+    def test_a_finished_days_rain_is_weatherflows_up_or_down(self):
+        day = "2026-10-13"
+        self.h.rain_days[day] = 15.642
+        self.h.days[day] = {"mins": 1440.0}
+        self.assertTrue(self.h.merge_rain(day, 12.962, 1435.0))
+        self.assertFalse(self.h.merge_rain(day, 12.962, 1435.0))
+        self.assertEqual(self.h.rain_days[day], 12.962)
+        self.assertTrue(self.h.merge_rain(day, 26.7, 1435.0))
+        self.assertEqual(self.h.rain_days[day], 26.7)
+
+    def test_a_hole_in_their_record_does_not_take_rain_away(self):
+        day = "2026-10-13"
+        self.h.rain_days[day] = 15.0
+        self.h.days[day] = {"mins": 1440.0}
+        self.assertFalse(self.h.merge_rain(day, 3.0, 600.0))
+        self.assertEqual(self.h.rain_days[day], 15.0)
+        # but what they did see can still be more than we have
+        self.assertTrue(self.h.merge_rain(day, 18.0, 600.0))
+
+    def test_a_dry_day_is_not_given_a_rain_figure(self):
+        self.assertFalse(self.h.merge_rain("2026-10-13", 0.0, 1440.0))
+        self.assertNotIn("2026-10-13", self.h.rain_days)
+
+    def test_the_sweep_clears_a_trace_they_corrected_away(self):
+        day = datetime.date.today() - datetime.timedelta(days=3)
+        self.h.rain_days[day.isoformat()] = 0.4
+        self.sweep(day, [self.row(time.mktime(day.timetuple()) + 43200, 9.0)])
+        self.assertEqual(self.h.rain_days[day.isoformat()], 0.0)
 
     def sweep(self, day, rows):
         """One sweep whose every window answers with the same `rows`."""

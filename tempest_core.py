@@ -1337,15 +1337,26 @@ class History:
         self.temp_days[day_iso] = new
         return True
 
-    def merge_rain(self, day_iso, mm):
-        """Raise a finished day's rain to the backfill's total. A gap in what
-        we heard can only lose rain, so the larger total is the one that saw
-        more of it; a difference too small to be weather is left alone. Never
-        for today, which the live feed is still adding to."""
+    def merge_rain(self, day_iso, mm, mins=0.0):
+        """Take WeatherFlow's rain for a finished day, up or down.
+
+        Not a second reading of the same thing: WeatherFlow corrects the
+        gauge afterwards against radar and gauges nearby ("Rain Check"), and
+        its record holds the corrected figure where the hub broadcasts the raw
+        one. Keeping the larger of the two made a year that was neither. It
+        comes down only when they saw as much of the day as we did (`mins`),
+        since a hole in their record would look like less rain. Never for
+        today, which the live feed is still adding to."""
         have = self.rain_days.get(day_iso)
         mm = round(float(mm), 3)
-        if mm <= 0 or (have is not None and mm <= have + self.WET_MM):
+        if have is None and mm <= 0:
             return False
+        if have is not None:
+            if abs(mm - have) < 0.005:
+                return False
+            ours = self.days.get(day_iso, {}).get("mins", 0.0)
+            if mm < have and mins + 30.0 < ours:
+                return False
         self.rain_days[day_iso] = mm
         return True
 

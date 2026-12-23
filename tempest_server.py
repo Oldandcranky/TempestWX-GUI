@@ -2276,8 +2276,9 @@ class Backfill(threading.Thread):
 
     # What the sweep keeps of each day. Raise it when the sweep learns to
     # keep something new, and the archive is walked again to collect it. 3: the
-    # days it already had a high, a low or some rain for are corrected too.
-    SWEEP_KEEPS = 3
+    # days it already had a high, a low or some rain for are corrected too. 4: rain
+    # comes down to WeatherFlow's corrected figure as well as up.
+    SWEEP_KEEPS = 4
 
     @staticmethod
     def bucket_minutes(rows):
@@ -2428,9 +2429,12 @@ class Backfill(threading.Thread):
         added = warm = 0
         today_iso = today.isoformat()
         with self.state.lock:
-            for day, mm in totals.items():
-                # never today's, which we are still adding up live
-                if day != today_iso and self.history.merge_rain(day, mm):
+            # Every day they answered for, not only those with rain: their
+            # correction can take a trace away altogether. Never today's,
+            # which we are still adding up live.
+            for day, summary in summaries.items():
+                if day != today_iso and self.history.merge_rain(
+                        day, totals.get(day, 0.0), summary.get("mins", 0.0)):
                     added += 1
             for day, mm in temps.items():
                 if self.history.merge_temp(day, mm["lo"], mm["hi"]):

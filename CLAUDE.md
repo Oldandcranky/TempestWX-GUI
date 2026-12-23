@@ -149,8 +149,13 @@ record judged not real is marked in `History.struck`, never deleted.
 2026-09-21 (383 GB free), which is the realistic way saves start failing.
 
 A day already on record is still corrected by the sweep: `merge_temp` widens
-its high and low, `merge_rain` raises a finished day's rain (never today's,
-which is still being added to). Do not go back to skipping days that have a
+its high and low, `merge_rain` sets a finished day's rain to WeatherFlow's
+figure, up or down (never today's, which is still being added to). **Our rain
+and theirs are not two readings of one thing**: WeatherFlow's record holds the
+gauge after its "Rain Check" correction, the hub broadcasts it before. A day
+that disagrees is not lost packets (checked 2026-12-23: 1,432 of 1,440
+readings heard on a day with a quarter of the rain). The owner chose theirs.
+It is lowered only when they saw as much of the day as we did. Do not go back to skipping days that have a
 figure; a day seen for its last ten minutes has one.
 
 **If the sweep learns to keep a new field, raise `Backfill.SWEEP_KEEPS`.**

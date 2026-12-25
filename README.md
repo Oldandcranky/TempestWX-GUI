@@ -376,6 +376,9 @@ checked against the Host.
 ## Changelog
 
 ### v3.5.0
+- **Speed tests are shown at the time they ran.** Speedtest Tracker sends its
+  times in UTC without saying so, and they were read as the dashboard's own
+  zone: six hours late in a Chicago winter, five in summer.
 - **A finished day's rain is WeatherFlow's figure**, up or down. WeatherFlow
   corrects the gauge afterwards ("Rain Check"), and the hub broadcasts the
   raw reading, so the two differ on many wet days. The larger used to be

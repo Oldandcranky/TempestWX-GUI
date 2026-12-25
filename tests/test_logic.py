@@ -60,6 +60,24 @@ class SpeedtestVerdicts(unittest.TestCase):
         self.assertEqual(out["status"], "good")
         self.assertEqual(out["issues"], [])
 
+    def test_a_time_with_no_zone_is_utc_wherever_the_dashboard_runs(self):
+        # The tracker's own format. Read as local time it put a test six
+        # hours late on a Chicago winter's day, so pin a zone that is not UTC.
+        was = os.environ.get("TZ")
+        def restore():
+            os.environ.pop("TZ", None) if was is None else os.environ.update(TZ=was)
+            time.tzset()
+        self.addCleanup(restore)
+        os.environ["TZ"] = "America/Chicago"
+        time.tzset()
+        epoch = server.SpeedtestFetcher._epoch
+        want = datetime.datetime(2026, 12, 23, 16, 0, 1,
+                                 tzinfo=datetime.timezone.utc).timestamp()
+        for text in ("2026-12-23 16:00:01", "2026-12-23T16:00:01Z",
+                     "2026-12-23T16:00:01.000000Z", "2026-12-23T10:00:01-06:00"):
+            self.assertEqual(epoch(text), want, text)
+        self.assertEqual(self.parse(rows(result(at="2026-12-23 16:00:01")))["at"], want)
+
     def test_the_thresholds_are_the_ones_the_card_was_written_against(self):
         # Pinned deliberately. The behaviour tests below use these numbers as
         # literals rather than reading them back off the class, because a test

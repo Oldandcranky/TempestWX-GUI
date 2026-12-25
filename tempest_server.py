@@ -37,7 +37,7 @@ import sys
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -1491,7 +1491,9 @@ class SpeedtestFetcher(PollingFetcher):
     @staticmethod
     def _epoch(text):
         """ISO 8601 to epoch seconds. Python 3.8's fromisoformat will not
-        take a trailing Z, and the API sends one."""
+        take a trailing Z, which some versions of the API send. Others send
+        "2026-12-23 16:00:01" with no zone at all; that is UTC, and must not
+        be read in this machine's."""
         if not isinstance(text, str) or not text:
             return None
         t = text.strip().replace("Z", "+00:00")
@@ -1504,7 +1506,10 @@ class SpeedtestFetcher(PollingFetcher):
                     break
             t = head + keep
         try:
-            return datetime.fromisoformat(t).timestamp()
+            when = datetime.fromisoformat(t)
+            if when.tzinfo is None:
+                when = when.replace(tzinfo=timezone.utc)
+            return when.timestamp()
         except ValueError:
             return None
 
